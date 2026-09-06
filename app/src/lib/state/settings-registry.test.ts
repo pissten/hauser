@@ -168,6 +168,11 @@ describe('searchSettings', () => {
     expect(first.section.id).toBe('services');
   });
 
+  it('führt Kamera-Popups zu Fenster & Bewegung', () => {
+    expect(searchSettings('kamera').map((m) => m.entry.id)).toContain('camera-popup');
+    expect(settingsEntry('camera-popup')?.section).toBe('security-sensors');
+  });
+
   /* Aufraeumen der Systemeinstellungen: Hotel Mode und Gastfreigaben sind
      experimentell und standen bis dahin unter „Zuhause", also zwischen
      Dingen, die jeden Tag benutzt werden. Erscheinungsbild und „Layout &

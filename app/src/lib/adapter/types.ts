@@ -146,6 +146,8 @@ export interface Backend {
   activateScene?(entityId: string): Promise<void>;
   /** Einmaliger Zustandsabruf beliebiger Entitäten (nicht das laufende Abo). */
   readStates?(entityIds: readonly string[]): Promise<Record<string, unknown>>;
+  /** Trigger-/Kamera-Entitäten für das Kamera-Varsler-Overlay (binary_sensor, event, camera, input_boolean). */
+  listCameraPopupSources?(): Promise<import('../state/camera-popup.ts').CameraPopupSource[]>;
 }
 
 /** Eine `scene.*`-Entität aus Home Assistant als Importvorlage. */

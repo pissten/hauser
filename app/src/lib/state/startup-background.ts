@@ -125,14 +125,16 @@ export async function startBackgroundRuntime(isCancelled: () => boolean) {
   initShopping();
   notifications.init();
 
-  const [notificationLayer, playerLayer] = await Promise.all([
+  const [notificationLayer, playerLayer, cameraAlertHost] = await Promise.all([
     import('../components/NotificationLayer.svelte'),
     import('../components/PlayerLayer.svelte'),
+    import('../components/CameraAlertHost.svelte'),
   ]);
   if (isCancelled()) return null;
   return {
     notificationLayer: notificationLayer.default,
     playerLayer: playerLayer.default,
+    cameraAlertHost: cameraAlertHost.default,
     configuredRoomSensorIds,
   };
 }

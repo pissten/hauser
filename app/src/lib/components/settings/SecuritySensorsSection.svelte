@@ -16,6 +16,7 @@
     setContactIds,
   } from '../../state/room-display-config.svelte.ts';
   import type { RoomContactKind } from '../../state/commands.ts';
+  import CameraPopupSection from './CameraPopupSection.svelte';
 
   const KINDS = ['window', 'presence'] as const;
 
@@ -52,6 +53,8 @@
     <p class="settings-note">{m.sys_security_empty()}</p>
   {/if}
 </div>
+
+<CameraPopupSection />
 
 {#each rooms as room (room.id)}
   <div class="settings-group">

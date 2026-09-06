@@ -203,6 +203,10 @@ describe('haToValue (Domänen-Routing)', () => {
     expect(haToValue('cover.x', { state: 'opening', attributes: {} })).toEqual({ on: true });
     expect(haToValue('cover.x', { state: 'closed', attributes: {} })).toEqual({ on: false });
   });
+  it('event.* trägt den State-String für Kamera-Varsler', () => {
+    expect(haToValue('event.front_person', { state: '2026-01-01T00:00:01+00:00', attributes: {} }))
+      .toEqual({ state: '2026-01-01T00:00:01+00:00' });
+  });
   it('ungemappte Domäne → undefined', () => {
     expect(haToValue('select.x', { state: 'running', attributes: {} })).toBeUndefined();
     expect(haToValue('automation.x', { state: 'on', attributes: {} })).toBeUndefined();

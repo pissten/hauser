@@ -317,6 +317,27 @@ export class HaBackend implements Backend {
     await callService(this.#conn, 'scene', 'turn_on', {}, { entity_id: entityId });
   }
 
+  async listCameraPopupSources(): Promise<import('../state/camera-popup.ts').CameraPopupSource[]> {
+    if (!this.#conn || this.#status !== 'connected') return [];
+    const states = await getStates(this.#conn);
+    const domains = new Set(['camera', 'binary_sensor', 'input_boolean', 'event']);
+    return states
+      .filter((state) => domains.has(state.entity_id.split('.')[0] ?? ''))
+      .map((state) => {
+        const domain = state.entity_id.split('.')[0] ?? '';
+        const deviceClass = typeof state.attributes.device_class === 'string'
+          ? state.attributes.device_class
+          : null;
+        return {
+          entityId: state.entity_id,
+          name: String(state.attributes.friendly_name ?? state.entity_id),
+          domain,
+          deviceClass,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   async readStates(entityIds: readonly string[]): Promise<Record<string, unknown>> {
     if (!this.#conn || this.#status !== 'connected') return {};
     const wanted = new Set(entityIds);

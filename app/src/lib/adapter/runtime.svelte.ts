@@ -156,6 +156,10 @@ export class AdapterRuntime {
     return this.#backend.readStates?.(entityIds) ?? {};
   }
 
+  async listCameraPopupSources(): Promise<import('../state/camera-popup.ts').CameraPopupSource[]> {
+    return this.#backend.listCameraPopupSources?.() ?? [];
+  }
+
   /* ── Benachrichtigungen (B-04B): Persistent Notifications als In-App-Kanal ── */
   subscribePersistentNotifications(cb: (items: PersistentNotification[]) => void): void {
     this.#backend.subscribePersistentNotifications?.(cb);

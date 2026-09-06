@@ -1,0 +1,57 @@
+/* Kamera-Varsler: Vollbild über Ambient (50) und Kachel-Benachrichtigungen (180).
+   Nur opacity; Tap schließt. Das Feed füllt den Viewport mit object-fit: contain. */
+.camera-alert {
+  position: fixed;
+  inset: 0;
+  z-index: 210;
+  display: grid;
+  place-items: center;
+  background: #000;
+  animation: overlay-scrim-in var(--duration-enter) var(--ease-out) both;
+}
+.camera-alert:focus { outline: none; }
+.camera-alert-title,
+.camera-alert-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  color: #fff;
+  text-align: center;
+  pointer-events: none;
+}
+.camera-alert-title {
+  top: 0;
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
+}
+.camera-alert-hint {
+  bottom: 0;
+  color: color-mix(in srgb, #fff 72%, transparent);
+  font-size: var(--text-xs);
+}
+.camera-alert .camera-feed {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+}
+.camera-alert .camera-feed-frame {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border: 0;
+  background: #000;
+}
+.camera-alert .camera-feed-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .camera-alert { animation: none; }
+}

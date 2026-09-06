@@ -89,6 +89,24 @@ export class FakeBackend implements Backend {
     this.#catalogCb?.(cloneCatalog(this.#catalog));
   }
 
+  async listCameraPopupSources(): Promise<import('../state/camera-popup.ts').CameraPopupSource[]> {
+    const fromCatalog = this.#catalog
+      .filter((item) => item.domain === 'camera' || item.domain === 'binary_sensor' || item.domain === 'input_boolean')
+      .map((item) => ({
+        entityId: item.entityId,
+        name: item.name,
+        domain: item.domain,
+        deviceClass: item.deviceClass ?? null,
+      }));
+    return [
+      ...fromCatalog,
+      { entityId: 'event.demo_person', name: 'Person (Demo)', domain: 'event', deviceClass: null },
+      { entityId: 'binary_sensor.demo_motion', name: 'Bewegung (Demo)', domain: 'binary_sensor', deviceClass: 'motion' },
+      { entityId: 'camera.demo_front', name: 'Kamera (Demo)', domain: 'camera', deviceClass: null },
+      { entityId: 'input_boolean.demo_allow_popups', name: 'Popup erlauben (Demo)', domain: 'input_boolean', deviceClass: null },
+    ];
+  }
+
   async listCalendarSources(): Promise<CalendarSource[]> {
     return [{ entityId: 'calendar.familie', name: 'Familie', color: '#67a4ff' }];
   }

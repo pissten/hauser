@@ -222,7 +222,7 @@ export function haToCamera(raw: RawEntity): CameraValue {
   };
 }
 
-/* Domänen-Routing über das entity_id-Präfix (ADR-018 §4). `undefined` =
+/* `event.*` trägt nur den State-String (Kamera-Popup). `undefined` =
    ungemappte Domäne (landet nicht im Store). Steuerbare Domänen laufen durchs
    Overlay; read-only-Domänen (sun/sensor) fließen ohne Intent durch. */
 export function haToValue(entityId: string, raw: RawEntity, prev?: unknown): unknown {
@@ -255,6 +255,9 @@ export function haToValue(entityId: string, raw: RawEntity, prev?: unknown): unk
   }
   if (entityId.startsWith('camera.')) {
     return haToCamera(raw);
+  }
+  if (entityId.startsWith('event.')) {
+    return { state: raw.state };
   }
   return undefined;
 }

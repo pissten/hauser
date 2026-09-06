@@ -186,6 +186,9 @@ const ALL_SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { id: 'security-sensors', section: 'security-sensors',
     get label() { return m.settings_entry_security_sensors_label(); },
     keywords: ['fenster', 'tür', 'kontakt', 'bewegung', 'melder', 'sensor', 'sicherheit', 'alles ruhig', 'status'] },
+  { id: 'camera-popup', section: 'security-sensors',
+    get label() { return m.settings_entry_camera_popup_label(); },
+    keywords: ['kamera', 'popup', 'varsel', 'bewegung', 'person', 'frigate', 'overlay', 'alarm', 'doorbell', 'klingel'] },
 
   /* ── Zuhause · Benachrichtigungen ── */
   { id: 'notifications', section: 'notifications', get label() { return m.settings_section_notifications_label(); },

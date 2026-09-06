@@ -20,3 +20,14 @@ describe('camera feed app interaction', () => {
     expect(css).toMatch(/\.camera-feed-frame:fullscreen img\s*\{\s*object-fit:\s*contain/);
   });
 });
+
+describe('camera alert overlay', () => {
+  it('fits the stream to the viewport above notifications', () => {
+    const overlay = readFileSync(new URL('../../styles/camera-alert.css', import.meta.url), 'utf8');
+    const host = readFileSync(new URL('./CameraAlertHost.svelte', import.meta.url), 'utf8');
+    expect(overlay).toMatch(/z-index:\s*210/);
+    expect(overlay).toMatch(/object-fit:\s*contain/);
+    expect(host).toContain('disableFullscreen={true}');
+    expect(host).toContain('dismissCameraPopup');
+  });
+});

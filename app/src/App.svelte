@@ -3,6 +3,7 @@
   import { runtime } from './lib/adapter/runtime.svelte.ts';
   import { visibleEntityIds } from './lib/state/entities.ts';
   import { configuredCentralClimateIds } from './lib/state/climate-central-config.svelte.ts';
+  import { cameraPopupWatchIds, noteCameraPopupValue } from './lib/state/camera-popup.svelte.ts';
   import { initTheme } from './lib/state/theme.svelte.ts';
   import { initDeviceManager } from './lib/state/device-manager.svelte.ts';
   import { measurePressedPaint } from './lib/state/phase4-metrics.svelte.ts';
@@ -32,6 +33,7 @@
 
   let NotificationLayerComponent = $state<Component | null>(null);
   let PlayerLayerComponent = $state<Component | null>(null);
+  let CameraAlertHostComponent = $state<Component | null>(null);
   let configuredRoomSensorIds = $state((): string[] => []);
 
   onMount(() => {
@@ -49,6 +51,7 @@
               if (!layers) return;
               NotificationLayerComponent = layers.notificationLayer;
               PlayerLayerComponent = layers.playerLayer;
+              CameraAlertHostComponent = layers.cameraAlertHost;
               configuredRoomSensorIds = layers.configuredRoomSensorIds;
             })
             .catch(() => {});
@@ -67,7 +70,20 @@
      gewählten Temperatur-/Feuchtesensoren stehen nicht in der Haushalts-Config
      und kommen hier dazu — sonst bekämen sie nie einen Wert. */
   $effect(() => {
-    runtime.setVisible(visibleEntityIds(nav.screen).concat(configuredRoomSensorIds(), configuredCentralClimateIds()));
+    runtime.setVisible(visibleEntityIds(nav.screen).concat(
+      configuredRoomSensorIds(),
+      configuredCentralClimateIds(),
+      cameraPopupWatchIds(),
+    ));
+  });
+
+  /* Kamera-Popups auswerten, sobald der Store einen Trigger ändert — nicht
+     erst wenn das Overlay-Chunk geladen ist. Kurze Bewegungsimpulse sonst
+     verpasst. */
+  $effect(() => {
+    for (const entityId of cameraPopupWatchIds()) {
+      noteCameraPopupValue(entityId, runtime.merged(entityId));
+    }
   });
 
   const initialShellSnapshot = untrack(() => initialShell);
@@ -124,3 +140,4 @@
 
 {#if NotificationLayerComponent}<NotificationLayerComponent />{/if}
 {#if PlayerLayerComponent}<PlayerLayerComponent />{/if}
+{#if CameraAlertHostComponent}<CameraAlertHostComponent />{/if}
