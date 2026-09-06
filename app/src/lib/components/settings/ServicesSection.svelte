@@ -14,8 +14,9 @@
   import { authState, requestToken } from '../../state/auth.svelte.ts';
   import { configuredHaTransport, configuredHaUrl, HA_URL_DEFAULT } from '../../adapter/runtime.svelte.ts';
   import { jellyfin, JELLYFIN_URL_DEFAULT } from '../../adapter/jellyfin.ts';
-  import { jellyfinLogin, isLoggingIn, libraryError, usingLiveLibrary } from '../../state/library.svelte.ts';
-  import { settingsUi, settingsValues, setHaUrl, setJellyfinUrl, icloudSetup, setupICloudCalendar } from '../../state/settings.svelte.ts';
+  import { plex, PLEX_URL_DEFAULT } from '../../adapter/plex.ts';
+  import { jellyfinLogin, plexLogin, isLoggingIn, libraryError, usingLiveLibrary } from '../../state/library.svelte.ts';
+  import { settingsUi, settingsValues, setHaUrl, setJellyfinUrl, setPlexUrl, setLibraryProvider, icloudSetup, setupICloudCalendar } from '../../state/settings.svelte.ts';
   import { refreshFamilyCalendar } from '../../state/calendar.svelte.ts';
   import { serviceProbes, probeLocalServices } from '../../state/service-probes.svelte.ts';
   import { confirmThen, isConfirming } from '../../state/settings-actions.svelte.ts';
@@ -55,10 +56,14 @@
   /* Die beiden lokalen Dienste einmal beim Öffnen der Sektion prüfen. */
   $effect(() => { void probeLocalServices(); });
 
-  /* ── Jellyfin-Session (localStorage ist nicht reaktiv → Spiegel) ── */
+  /* ── Bibliothekssitzung (localStorage ist nicht reaktiv → Spiegel) ── */
   let jfSession = $state(jellyfin.hasSession());
   let jfUser = $state('');
   let jfPassword = $state('');
+  let plexSession = $state(plex.hasSession());
+  let plexUser = $state('');
+  let plexPassword = $state('');
+  const libraryTab = $derived(settingsValues.libraryProvider);
 
   async function onJellyfinLogin(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -66,12 +71,30 @@
     jfPassword = '';
     jfSession = jellyfin.hasSession();
     if (jfSession) jfUser = '';
+    if (jfSession && libraryTab !== 'jellyfin') setLibraryProvider('jellyfin');
   }
 
   function jellyfinLogout(): void {
     confirmThen('jf-session', () => {
       void jellyfin.logout();
       jfSession = false;
+      settingsUi.needsReload = true;
+    });
+  }
+
+  async function onPlexLogin(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    await plexLogin(plexUser.trim(), plexPassword);
+    plexPassword = '';
+    plexSession = plex.hasSession();
+    if (plexSession) plexUser = '';
+    if (plexSession && libraryTab !== 'plex') setLibraryProvider('plex');
+  }
+
+  function plexLogout(): void {
+    confirmThen('plex-session', () => {
+      void plex.logout();
+      plexSession = false;
       settingsUi.needsReload = true;
     });
   }
@@ -251,13 +274,27 @@
 <div class="settings-group">
   <SettingsCardHead icon="i-play-network" tint="cool" title={m.nav_library()} sub={m.sys_module_library_hint()} />
   {@render moduleToggle('library')}
+  <div class="settings-row is-stacked">
+    <div class="settings-chips" role="tablist" aria-label={m.setup_library_title()}>
+      <button class="settings-chip pressable" type="button" role="tab"
+              class:is-active={libraryTab === 'jellyfin'}
+              aria-selected={libraryTab === 'jellyfin'}
+              onclick={() => setLibraryProvider('jellyfin')}>{m.setup_library_tab_jellyfin()}</button>
+      <button class="settings-chip pressable" type="button" role="tab"
+              class:is-active={libraryTab === 'plex'}
+              aria-selected={libraryTab === 'plex'}
+              onclick={() => setLibraryProvider('plex')}>{m.setup_library_tab_plex()}</button>
+    </div>
+  </div>
+
+  {#if libraryTab === 'jellyfin'}
   <div class="settings-row is-stacked" data-setting-id="jf-url">
     <div class="settings-row-text">
-      <span class="settings-row-label">Jellyfin-Adresse</span>
+      <span class="settings-row-label">{m.setup_jellyfin_url()}</span>
       <span class="settings-row-sub">{m.sys_default_hint({ value: JELLYFIN_URL_DEFAULT })}</span>
     </div>
     <input class="settings-input num" type="url" placeholder={JELLYFIN_URL_DEFAULT}
-           aria-label="Jellyfin-Adresse" autocomplete="off" spellcheck="false"
+           aria-label={m.setup_jellyfin_url()} autocomplete="off" spellcheck="false"
            value={settingsValues.jellyfinUrl}
            onchange={(e) => setJellyfinUrl(e.currentTarget.value)} />
   </div>
@@ -281,10 +318,10 @@
       </div>
       <div class="settings-form-grid">
         <input class="settings-input" type="text" placeholder={m.library_username()}
-               aria-label="Jellyfin-Benutzername" autocomplete="username" spellcheck="false"
+               aria-label={m.setup_jellyfin_username()} autocomplete="username" spellcheck="false"
                bind:value={jfUser} disabled={!usingLiveLibrary || isLoggingIn()} />
         <input class="settings-input" type="password" placeholder={m.library_password()}
-               aria-label="Jellyfin-Passwort" autocomplete="current-password"
+               aria-label={m.setup_jellyfin_password()} autocomplete="current-password"
                bind:value={jfPassword} disabled={!usingLiveLibrary || isLoggingIn()} />
         <button class="secondary-btn pressable" type="submit"
                 disabled={!usingLiveLibrary || isLoggingIn() || !jfUser.trim() || !jfPassword}>
@@ -305,6 +342,62 @@
     </div>
     <span class="settings-row-value num">{jellyfin.deviceId}</span>
   </div>
+  {:else}
+  <div class="settings-row is-stacked" data-setting-id="plex-url">
+    <div class="settings-row-text">
+      <span class="settings-row-label">{m.setup_plex_url()}</span>
+      <span class="settings-row-sub">{m.sys_default_hint({ value: PLEX_URL_DEFAULT })}</span>
+    </div>
+    <input class="settings-input num" type="url" placeholder={PLEX_URL_DEFAULT}
+           aria-label={m.setup_plex_url()} autocomplete="off" spellcheck="false"
+           value={settingsValues.plexUrl}
+           onchange={(e) => setPlexUrl(e.currentTarget.value)} />
+  </div>
+
+  {#if plexSession}
+    <div class="settings-row" data-setting-id="plex-session">
+      <span class="settings-row-icon"><Icon name="i-key-variant" cls="icon icon-md" /></span>
+      <div class="settings-row-text">
+        <span class="settings-row-label">{m.sys_signed_in()}</span>
+        <span class="settings-row-sub">{m.sys_session_hint()}</span>
+      </div>
+      <button class="secondary-btn danger-btn pressable" type="button" onclick={plexLogout}>
+        {isConfirming('plex-session') ? m.sys_signout_confirm() : m.sys_signout()}
+      </button>
+    </div>
+  {:else}
+    <form class="settings-row is-stacked" data-setting-id="plex-session" onsubmit={onPlexLogin}>
+      <div class="settings-row-text">
+        <span class="settings-row-label">{m.sys_plex_signin()}</span>
+        <span class="settings-row-sub">{usingLiveLibrary ? m.sys_signin_local_hint() : m.sys_library_demo_hint()}</span>
+      </div>
+      <div class="settings-form-grid">
+        <input class="settings-input" type="text" placeholder={m.library_username()}
+               aria-label={m.setup_plex_username()} autocomplete="username" spellcheck="false"
+               bind:value={plexUser} disabled={!usingLiveLibrary || isLoggingIn()} />
+        <input class="settings-input" type="password" placeholder={m.library_password()}
+               aria-label={m.setup_plex_password()} autocomplete="current-password"
+               bind:value={plexPassword} disabled={!usingLiveLibrary || isLoggingIn()} />
+        <button class="secondary-btn pressable" type="submit"
+                disabled={!usingLiveLibrary || isLoggingIn() || !plexUser.trim() || !plexPassword}>
+          {isLoggingIn() ? m.sys_signing_in() : m.library_signin()}
+        </button>
+      </div>
+      {#if libraryError()}
+        <p class="settings-form-msg is-error" role="alert">{libraryError()}</p>
+      {/if}
+    </form>
+  {/if}
+
+  <div class="settings-row" data-setting-id="plex-device">
+    <span class="settings-row-icon"><Icon name="i-server" cls="icon icon-md" /></span>
+    <div class="settings-row-text">
+      <span class="settings-row-label">{m.sys_device_id()}</span>
+      <span class="settings-row-sub">{m.sys_plex_device_id_hint()}</span>
+    </div>
+    <span class="settings-row-value num">{plex.deviceId}</span>
+  </div>
+  {/if}
 
 </div>
 

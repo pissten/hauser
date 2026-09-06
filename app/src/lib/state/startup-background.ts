@@ -53,7 +53,9 @@ export function rehydrateSharedConfigConsumers(): void {
   settingsValues.demoMode = readShared('hmi:backend') === 'fake';
   settingsValues.haUrl = readShared('hmi:ha-url') ?? '';
   settingsValues.jellyfinUrl = readShared('hmi:jf-url') ?? '';
+  settingsValues.plexUrl = readShared('hmi:plex-url') ?? '';
   settingsValues.libraryMode = (readShared('hmi:library') ?? 'auto') as 'auto' | 'live' | 'fake';
+  settingsValues.libraryProvider = readShared('hmi:library-provider') === 'plex' ? 'plex' : 'jellyfin';
   settingsValues.classicLockButton = readShared('hmi:lock-button') !== 'large';
   settingsUi.needsReload = false;
 }

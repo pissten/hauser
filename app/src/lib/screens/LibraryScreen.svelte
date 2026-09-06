@@ -5,8 +5,9 @@
   import { appState } from '../state/app.svelte.ts';
   import { m } from '../../paraglide/messages.js';
   import {
-    libraryShelves, libraryStatus, libraryError, isLoggingIn, jellyfinLogin, retryLoad,
+    libraryShelves, libraryStatus, libraryError, isLoggingIn, jellyfinLogin, plexLogin, retryLoad,
   } from '../state/library.svelte.ts';
+  import { readLibraryProvider } from '../adapter/library-provider.ts';
   import {
     categoryFromLabel, categoryItems, searchLibrary, type LibraryCategory,
   } from '../state/library-view.ts';
@@ -34,9 +35,12 @@
   let username = $state('');
   let password = $state('');
 
+  const provider = readLibraryProvider();
+
   function onLogin(e: SubmitEvent) {
     e.preventDefault();
-    void jellyfinLogin(username, password);
+    if (provider === 'plex') void plexLogin(username, password);
+    else void jellyfinLogin(username, password);
     password = '';
   }
 
@@ -241,12 +245,12 @@
     <div class="lib-gate">
       <form class="login-card" onsubmit={onLogin}>
         <h2 class="login-title">{m.library_connect()}</h2>
-        <p class="login-hint">Melde dich mit deinem Jellyfin-Konto an. Die Anmeldung bleibt lokal im Browser (Token), damit Weiterschauen und Resume gerätebezogen funktionieren.</p>
+        <p class="login-hint">{provider === 'plex' ? m.library_connect_hint_plex() : m.library_connect_hint_jellyfin()}</p>
         {#if libraryError()}<p class="login-error" role="alert">{libraryError()}</p>{/if}
         <input class="login-input" type="text" autocomplete="username" spellcheck="false"
-               placeholder={m.library_username()} aria-label="Jellyfin-Benutzername" bind:value={username} />
+               placeholder={m.library_username()} aria-label={provider === 'plex' ? m.setup_plex_username() : m.setup_jellyfin_username()} bind:value={username} />
         <input class="login-input" type="password" autocomplete="current-password"
-               placeholder={m.library_password()} aria-label="Jellyfin-Passwort" bind:value={password} />
+               placeholder={m.library_password()} aria-label={provider === 'plex' ? m.setup_plex_password() : m.setup_jellyfin_password()} bind:value={password} />
         <button class="login-submit pressable" type="submit" disabled={username.trim() === '' || isLoggingIn()}>
           {isLoggingIn() ? m.library_connecting() : m.library_signin()}
         </button>

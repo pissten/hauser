@@ -13,6 +13,8 @@
    ============================================ */
 
 import { jellyfin } from '../adapter/jellyfin.ts';
+import { plex } from '../adapter/plex.ts';
+import { readLibraryProvider } from '../adapter/library-provider.ts';
 import { selectMediaSource, type PlaybackSelection } from '../adapter/jellyfin-playback.ts';
 import { secondsToTicks } from '../adapter/jellyfin-map.ts';
 import type { PlaybackReport } from '../adapter/jellyfin.ts';
@@ -50,6 +52,12 @@ export async function startLive(itemId: string, startPosSeconds: number): Promis
   session.error = null;
   session.stream = null;
   try {
+    if (readLibraryProvider() === 'plex') {
+      const url = plex.streamUrl(itemId);
+      session.stream = { itemId, selection: plexSelection(itemId), url };
+      plex.reportStart(itemId, startPosSeconds);
+      return;
+    }
     const info = await jellyfin.postPlaybackInfo(itemId, {
       startPositionTicks: secondsToTicks(startPosSeconds),
     });
@@ -74,6 +82,10 @@ export function reportLiveProgress(
 ): void {
   const s = session.stream;
   if (!s) return;
+  if (readLibraryProvider() === 'plex') {
+    plex.reportProgress(s.itemId, posSeconds, isPaused);
+    return;
+  }
   jellyfin.reportProgress({ ...report(s.itemId, s.selection, posSeconds, isPaused), EventName: eventName });
 }
 
@@ -81,7 +93,8 @@ export function reportLiveProgress(
 export function stopLive(posSeconds: number): void {
   const s = session.stream;
   if (!s) return;
-  jellyfin.reportStopped(report(s.itemId, s.selection, posSeconds, true));
+  if (readLibraryProvider() === 'plex') plex.reportStopped(s.itemId, posSeconds);
+  else jellyfin.reportStopped(report(s.itemId, s.selection, posSeconds, true));
   session.stream = null;
   session.error = null;
 }
@@ -124,6 +137,15 @@ export function attachHls(video: HTMLVideoElement, url: string): () => void {
 }
 
 /* ── intern ── */
+
+function plexSelection(itemId: string): PlaybackSelection {
+  return {
+    source: { Id: itemId },
+    mediaSourceId: itemId,
+    playSessionId: plex.deviceId,
+    playMethod: 'Transcode',
+  };
+}
 
 function report(
   itemId: string,

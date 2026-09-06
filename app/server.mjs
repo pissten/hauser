@@ -253,11 +253,12 @@ const ROOM_IMAGE_FINAL_VARIANT_KEYS = Object.freeze(Object.keys(ROOM_IMAGE_FINAL
 const ROOM_IMAGE_MANIFEST_VERSION = 2;
 const SHARED_CONFIG_KEYS = new Set([
   'hmi:backend', 'hmi:ha-url', 'hmi:ha-token', 'hmi:jf-url', 'hmi:jf-token',
-  'hmi:jf-user', 'hmi:library', 'hmi:lock-button',
+  'hmi:jf-user', 'hmi:library', 'hmi:library-provider', 'hmi:lock-button',
   'hmi:device-config:v1', 'hmi:scene-config:v1', 'hmi:home-layout:v1',
   'hmi:light-icon-overrides:v1', 'hmi:calendar-selected', 'hmi:reminders-selected',
   'hmi:shopping-config:v1', 'hmi:reminder-persons:v1',
   'hmi:paperless-url', 'hmi:paperless-token',
+  'hmi:plex-url', 'hmi:plex-token', 'hmi:plex-user',
 ]);
 const SHARED_CONFIG_VALUE_MAX = 256 * 1024;
 
@@ -5270,6 +5271,7 @@ function hotelCommandMessage(code) {
 const HOTEL_ADMIN_ONLY_PREFIXES = [
   '/api/config',
   '/api/setup',
+  '/api/plex',
   '/api/ha/caldav-flow',
   '/api/room-images',
   '/api/room-image-assets',
@@ -7067,6 +7069,54 @@ function normalizeSetupJellyfin(payload) {
   };
 }
 
+function normalizeSetupPlex(payload) {
+  if (!payload || typeof payload.enabled !== 'boolean') return null;
+  if (!payload.enabled) return { enabled: false };
+  const url = normalizeSetupServiceUrl(payload.url);
+  if (!url
+      || typeof payload.accessToken !== 'string' || !payload.accessToken.trim()
+      || Buffer.byteLength(payload.accessToken) > 16 * 1024
+      || typeof payload.userId !== 'string' || !payload.userId.trim()
+      || Buffer.byteLength(payload.userId) > 1024) return null;
+  return {
+    enabled: true,
+    url,
+    accessToken: payload.accessToken.trim(),
+    userId: payload.userId.trim(),
+  };
+}
+
+function librarySharedConfigUpdates(jellyfin, plex) {
+  if (jellyfin.enabled) {
+    return {
+      'hmi:jf-url': jellyfin.url,
+      'hmi:jf-token': jellyfin.accessToken,
+      'hmi:jf-user': jellyfin.userId,
+      'hmi:library-provider': 'jellyfin',
+      'hmi:library': 'live',
+    };
+  }
+  if (plex.enabled) {
+    return {
+      'hmi:plex-url': plex.url,
+      'hmi:plex-token': plex.accessToken,
+      'hmi:plex-user': plex.userId,
+      'hmi:library-provider': 'plex',
+      'hmi:library': 'live',
+    };
+  }
+  return {
+    'hmi:jf-url': null,
+    'hmi:jf-token': null,
+    'hmi:jf-user': null,
+    'hmi:plex-url': null,
+    'hmi:plex-token': null,
+    'hmi:plex-user': null,
+    'hmi:library-provider': null,
+    'hmi:library': 'fake',
+  };
+}
+
 function setupPayloadError(payload, connectionMode = 'direct') {
   const supervisor = connectionMode === 'supervisor';
   /* Im App-Modus gibt es keine Nutzer-Credentials. Eine Anfrage, die trotzdem
@@ -7098,6 +7148,21 @@ function setupPayloadError(payload, connectionMode = 'direct') {
       message: 'Jellyfin muss vollständig konfiguriert oder ausdrücklich deaktiviert werden.',
     };
   }
+  const plex = payload?.plex === undefined
+    ? { enabled: false }
+    : normalizeSetupPlex(payload.plex);
+  if (!plex) {
+    return {
+      code: 'SETUP_INVALID_PLEX_CONFIG',
+      message: 'Plex muss vollständig konfiguriert oder ausdrücklich deaktiviert werden.',
+    };
+  }
+  if (jellyfin.enabled && plex.enabled) {
+    return {
+      code: 'SETUP_INVALID_LIBRARY_PROVIDER',
+      message: 'Jellyfin und Plex können nicht gleichzeitig aktiv sein.',
+    };
+  }
   const parsed = parseHouseholdConfig(payload?.householdConfig);
   if (!parsed.ok) {
     return {
@@ -7123,6 +7188,7 @@ function setupPayloadError(payload, connectionMode = 'direct') {
     haToken: supervisor ? null : payload.haToken.trim(),
     householdConfig: parsed.value,
     jellyfin,
+    plex,
   };
 }
 
@@ -7211,6 +7277,254 @@ export async function verifySetupJellyfin(url, accessToken, userId, fetchImpl = 
       code: 'SETUP_JELLYFIN_UNREACHABLE',
       message: 'Jellyfin ist vom Hauser-Server aus nicht erreichbar.',
     };
+  }
+}
+
+export async function verifySetupPlex(url, accessToken, fetchImpl = fetch) {
+  try {
+    const response = await fetchImpl(`${url}/identity`, {
+      method: 'GET',
+      headers: {
+        accept: 'application/json',
+        'x-plex-token': accessToken,
+        'x-plex-product': 'Hauser',
+      },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (response.ok) return { ok: true };
+    if (response.status === 401 || response.status === 403) {
+      return {
+        ok: false,
+        code: 'SETUP_PLEX_AUTH_FAILED',
+        message: 'Plex hat die geprüfte Anmeldung abgelehnt.',
+      };
+    }
+    return {
+      ok: false,
+      code: 'SETUP_PLEX_HTTP_ERROR',
+      message: `Plex antwortet mit HTTP ${response.status}.`,
+    };
+  } catch {
+    return {
+      ok: false,
+      code: 'SETUP_PLEX_UNREACHABLE',
+      message: 'Plex Media Server ist vom Hauser-Server aus nicht erreichbar.',
+    };
+  }
+}
+
+function plexSignInHeaders(clientIdentifier) {
+  return {
+    accept: 'application/json',
+    'content-type': 'application/x-www-form-urlencoded',
+    'x-plex-product': 'Hauser',
+    'x-plex-client-identifier': clientIdentifier,
+    'x-plex-version': '0.7.0',
+    'x-plex-platform': 'Web',
+    'x-plex-device': 'WallTablet',
+  };
+}
+
+async function signInPlexTv(username, password, clientIdentifier, fetchImpl = fetch) {
+  try {
+    const response = await fetchImpl('https://plex.tv/users/sign_in.json', {
+      method: 'POST',
+      headers: plexSignInHeaders(clientIdentifier),
+      body: new URLSearchParams({
+        'user[login]': username,
+        'user[password]': password,
+      }).toString(),
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (response.status === 401 || response.status === 403) {
+      return {
+        ok: false,
+        code: 'SETUP_PLEX_AUTH_FAILED',
+        message: 'Plex hat Benutzername oder Passwort abgelehnt.',
+      };
+    }
+    if (!response.ok) {
+      return {
+        ok: false,
+        code: 'SETUP_PLEX_HTTP_ERROR',
+        message: `plex.tv antwortet mit HTTP ${response.status}.`,
+      };
+    }
+    const payload = await response.json();
+    const accessToken = payload?.user?.authToken;
+    const userId = payload?.user?.uuid || payload?.user?.username || payload?.user?.email;
+    if (typeof accessToken !== 'string' || !accessToken.trim()
+        || typeof userId !== 'string' || !userId.trim()) {
+      return {
+        ok: false,
+        code: 'SETUP_PLEX_HTTP_ERROR',
+        message: 'plex.tv hat keine gültige Sitzung geliefert.',
+      };
+    }
+    return {
+      ok: true,
+      accessToken: accessToken.trim(),
+      userId: userId.trim(),
+      username: typeof payload?.user?.username === 'string' ? payload.user.username : userId.trim(),
+    };
+  } catch {
+    return {
+      ok: false,
+      code: 'SETUP_PLEX_UNREACHABLE',
+      message: 'plex.tv ist vom Hauser-Server aus nicht erreichbar.',
+    };
+  }
+}
+
+function servePlexSignIn(req, res, { fetchImpl = fetch } = {}) {
+  let body = '';
+  let oversized = false;
+  req.setEncoding('utf8');
+  req.on('data', (chunk) => {
+    if (oversized) return;
+    body += chunk;
+    if (Buffer.byteLength(body) > 64 * 1024) oversized = true;
+  });
+  req.on('end', async () => {
+    if (oversized) {
+      jsonResponse(res, 413, { ok: false, code: 'PLEX_SIGNIN_TOO_LARGE', message: 'Die Anfrage ist zu groß.' });
+      return;
+    }
+    let payload;
+    try { payload = JSON.parse(body); } catch { payload = null; }
+    const url = normalizeSetupServiceUrl(payload?.url);
+    const username = typeof payload?.username === 'string' ? payload.username.trim() : '';
+    const password = typeof payload?.password === 'string' ? payload.password : '';
+    const clientIdentifier = typeof payload?.clientIdentifier === 'string' && payload.clientIdentifier.trim()
+      ? payload.clientIdentifier.trim().slice(0, 128)
+      : 'hauser-setup';
+    if (!url || !username || !password || Buffer.byteLength(password) > 16 * 1024) {
+      jsonResponse(res, 400, {
+        ok: false,
+        code: 'SETUP_INVALID_PLEX_CONFIG',
+        message: 'Plex-Adresse, Benutzername und Passwort werden benötigt.',
+      });
+      return;
+    }
+    const signedIn = await signInPlexTv(username, password, clientIdentifier, fetchImpl);
+    if (!signedIn.ok) {
+      jsonResponse(res, signedIn.code === 'SETUP_PLEX_AUTH_FAILED' ? 401 : 502, signedIn);
+      return;
+    }
+    const verified = await verifySetupPlex(url, signedIn.accessToken, fetchImpl);
+    if (!verified.ok) {
+      jsonResponse(res, 502, verified);
+      return;
+    }
+    jsonResponse(res, 200, {
+      ok: true,
+      accessToken: signedIn.accessToken,
+      userId: signedIn.userId,
+      username: signedIn.username,
+    });
+  });
+}
+
+function plexProxyTarget(reqUrl, pmsBase) {
+  const incoming = new URL(reqUrl || '/', 'http://hmi.local');
+  if (!incoming.pathname.startsWith('/api/plex/proxy')) return null;
+  let rest = incoming.pathname.slice('/api/plex/proxy'.length) || '/';
+  if (!rest.startsWith('/')) rest = `/${rest}`;
+  if (rest.includes('..')) return null;
+  let target;
+  try {
+    target = new URL(rest + incoming.search, `${pmsBase}/`);
+  } catch {
+    return null;
+  }
+  let origin;
+  try { origin = new URL(pmsBase).origin; } catch { return null; }
+  if (target.origin !== origin) return null;
+  return target;
+}
+
+function rewritePlexPlaylist(text, proxyPrefix, pmsOrigin) {
+  const escaped = pmsOrigin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text
+    .replace(new RegExp(escaped, 'g'), proxyPrefix)
+    .replace(/^(\/[^#\s].*)$/gm, `${proxyPrefix}$1`);
+}
+
+async function servePlexProxy(req, res, { configStore, fetchImpl = fetch }) {
+  if (!['GET', 'HEAD', 'POST'].includes(req.method || '')) {
+    jsonResponse(res, 405, { ok: false, code: 'PLEX_PROXY_METHOD_NOT_ALLOWED' }, { allow: 'GET, HEAD, POST' });
+    return;
+  }
+  const values = configStore?.read?.() ?? {};
+  const headerBase = req.headers['x-plex-base'];
+  const pmsBase = normalizeSetupServiceUrl(
+    typeof headerBase === 'string' ? headerBase : values['hmi:plex-url'],
+  );
+  const headerToken = req.headers['x-plex-token'];
+  const query = new URL(req.url || '/', 'http://hmi.local').searchParams;
+  const queryToken = query.get('X-Plex-Token') || query.get('x-plex-token');
+  const token = (typeof headerToken === 'string' && headerToken.trim())
+    || (typeof queryToken === 'string' && queryToken.trim())
+    || (typeof values['hmi:plex-token'] === 'string' && values['hmi:plex-token'])
+    || null;
+  if (!pmsBase || !token) {
+    jsonResponse(res, 502, {
+      ok: false,
+      code: 'SETUP_PLEX_UNREACHABLE',
+      message: 'Plex-Adresse oder Token fehlen.',
+    });
+    return;
+  }
+  const target = plexProxyTarget(req.url, pmsBase);
+  if (!target) {
+    jsonResponse(res, 400, { ok: false, code: 'PLEX_PROXY_PATH_INVALID', message: 'Der Plex-Pfad ist ungültig.' });
+    return;
+  }
+  target.searchParams.delete('X-Plex-Token');
+  target.searchParams.delete('x-plex-token');
+  const controller = new AbortController();
+  res.on('close', () => controller.abort());
+  try {
+    const upstream = await fetchImpl(target.toString(), {
+      method: req.method,
+      headers: {
+        accept: req.headers.accept || 'application/json',
+        'x-plex-token': token,
+        'x-plex-product': 'Hauser',
+        'x-plex-client-identifier': req.headers['x-plex-client-identifier'] || 'hauser',
+        'x-plex-platform': 'Web',
+      },
+      signal: controller.signal,
+    });
+    if (controller.signal.aborted) return;
+    const contentType = upstream.headers.get('content-type') || '';
+    const isPlaylist = /mpegurl|m3u8/i.test(contentType);
+    if (isPlaylist) {
+      const text = await upstream.text();
+      const rewritten = rewritePlexPlaylist(text, '/api/plex/proxy', new URL(pmsBase).origin);
+      res.writeHead(upstream.status, {
+        'content-type': contentType,
+        'cache-control': 'no-store',
+      });
+      if (req.method === 'HEAD') res.end();
+      else res.end(rewritten);
+      return;
+    }
+    const headers = { 'cache-control': 'no-store' };
+    for (const name of ['content-type', 'content-length']) {
+      const value = upstream.headers.get(name);
+      if (value) headers[name] = value;
+    }
+    res.writeHead(upstream.status, headers);
+    if (req.method === 'HEAD' || !upstream.body) { res.end(); return; }
+    Readable.fromWeb(upstream.body).on('error', () => res.end()).pipe(res);
+  } catch {
+    if (controller.signal.aborted) return;
+    jsonResponse(res, 502, {
+      ok: false,
+      code: 'SETUP_PLEX_UNREACHABLE',
+      message: 'Plex Media Server ist vom Hauser-Server aus nicht erreichbar.',
+    });
   }
 }
 
@@ -7377,6 +7691,7 @@ function serveSetupActivation(
     householdConfigPath,
     setupConnectionVerifier,
     setupJellyfinVerifier,
+    setupPlexVerifier = verifySetupPlex,
     configMutations,
     setupMutationStep,
     latchSetupRecoveryFailure,
@@ -7453,6 +7768,16 @@ function serveSetupActivation(
         return;
       }
     }
+    if (result.plex.enabled) {
+      const plexConnection = await setupPlexVerifier(
+        result.plex.url,
+        result.plex.accessToken,
+      );
+      if (!plexConnection.ok) {
+        jsonResponse(res, 502, plexConnection);
+        return;
+      }
+    }
     let temporary = null;
     let activatedHouseholdConfig = result.householdConfig;
     const sharedConfigUpdates = {
@@ -7461,10 +7786,7 @@ function serveSetupActivation(
          geschrieben; der interne Zugang lebt nur im Serverprozess. */
       'hmi:ha-url': supervisor ? null : result.haUrl,
       'hmi:ha-token': supervisor ? null : result.haToken,
-      'hmi:jf-url': result.jellyfin.enabled ? result.jellyfin.url : null,
-      'hmi:jf-token': result.jellyfin.enabled ? result.jellyfin.accessToken : null,
-      'hmi:jf-user': result.jellyfin.enabled ? result.jellyfin.userId : null,
-      'hmi:library': result.jellyfin.enabled ? 'live' : 'fake',
+      ...librarySharedConfigUpdates(result.jellyfin, result.plex),
     };
     try {
       await configMutations.run(async () => {
@@ -11477,6 +11799,8 @@ export function createHmiServer(
     familyData = null,
     setupConnectionVerifier = verifySetupHomeAssistant,
     setupJellyfinVerifier = verifySetupJellyfin,
+    setupPlexVerifier = verifySetupPlex,
+    plexFetchImpl = fetch,
     haConnectionMode = HA_CONNECTION_MODE,
     haSupervisorClientFactory = createHaSupervisorClient,
     haGatewayFactory = createHaWebSocketGateway,
@@ -11924,6 +12248,7 @@ export function createHmiServer(
         householdConfigPath,
         setupConnectionVerifier,
         setupJellyfinVerifier,
+        setupPlexVerifier,
         configMutations,
         setupMutationStep,
         latchSetupRecoveryFailure,
@@ -11942,6 +12267,7 @@ export function createHmiServer(
         householdConfigPath,
         setupConnectionVerifier,
         setupJellyfinVerifier,
+        setupPlexVerifier,
         configMutations,
         setupMutationStep,
         latchSetupRecoveryFailure,
@@ -11952,6 +12278,9 @@ export function createHmiServer(
           haSupervisorClientFactory, verifySetupSupervisorHomeAssistant,
         ),
       });
+    } else if ((req.url || '').split('?')[0] === '/api/setup/plex/signin'
+        && setupRequestAllowed(req, allowedOrigins)) {
+      servePlexSignIn(req, res, { fetchImpl: plexFetchImpl });
     } else if ((req.url || '') === '/api/setup/activate') {
       jsonResponse(res, 403, {
         ok: false,
@@ -11967,6 +12296,15 @@ export function createHmiServer(
         ok: false,
         code: 'SETUP_REQUIRED',
         message: 'Die Ersteinrichtung muss zuerst abgeschlossen werden.',
+      });
+    } else if ((req.url || '').startsWith('/api/plex/proxy')
+        && requestOriginAllowed(req, allowedOrigins)) {
+      void servePlexProxy(req, res, { configStore, fetchImpl: plexFetchImpl });
+    } else if ((req.url || '').startsWith('/api/plex/')) {
+      jsonResponse(res, 403, {
+        ok: false,
+        code: 'PLEX_PROXY_FORBIDDEN',
+        message: 'Die Plex-Anfrage stammt nicht von einer freigegebenen Origin.',
       });
     } else if (ambientMapAdminRoute(req.url || '/')) {
       /* Hinter Hotel-Admin-Gate, Migrations- und Setup-Schranke: hier bleibt

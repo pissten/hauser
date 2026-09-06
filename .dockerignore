@@ -11,5 +11,9 @@
 **/.vite
 app/public/mdi-icons
 app/src/paraglide
+**/*.test.ts
+**/*.test.mjs
+**/*.svelte.test.ts
+app/scripts/*.py
 backups
 website

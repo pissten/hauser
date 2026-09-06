@@ -42,9 +42,17 @@ describe('room management UI contracts', () => {
     expect(setupWizard).toMatch(/catch \(error\) \{\s+suggestion = previousSuggestion;/);
   });
 
-  it('does not block embedded room saves on an incomplete Jellyfin session', () => {
-    expect(setupWizard).toContain('if (!embedded && jellyfinEnabled && !jellyfinSession)');
-    expect(setupWizard).toContain("disabled={status === 'activating' || (!embedded && jellyfinEnabled && !jellyfinSession)}");
+  it('does not block embedded room saves on an incomplete library session', () => {
+    expect(setupWizard).toContain("if (!embedded && libraryEnabled && libraryTab === 'jellyfin' && !jellyfinSession)");
+    expect(setupWizard).toContain("if (!embedded && libraryEnabled && libraryTab === 'plex' && !plexSession)");
+    expect(setupWizard).toContain("disabled={status === 'activating' || (!embedded && !librarySessionReady)}");
+  });
+
+  it('offers exclusive Jellyfin and Plex tabs in the first-run library step', () => {
+    expect(setupWizard).toContain("selectLibraryTab('jellyfin')");
+    expect(setupWizard).toContain("selectLibraryTab('plex')");
+    expect(setupWizard).toContain('plex: libraryEnabled && libraryTab === \'plex\' && plexSession');
+    expect(setupWizard).toContain('new PlexClient');
   });
 
   it('refreshes the active household cache before leaving after a room save', () => {

@@ -1005,7 +1005,7 @@ function neutralApartmentFixture(): any {
 describe('Hotel-Mode-Adminschranke', () => {
   it('listet genau die sensitiven Pfade und keine öffentlichen', () => {
     for (const url of [
-      '/api/config', '/api/config?x=1', '/api/setup/activate', '/api/room-images/access',
+      '/api/config', '/api/config?x=1', '/api/setup/activate', '/api/plex/proxy', '/api/room-images/access',
       '/api/room-image-assets', '/api/ablage/documents', '/api/laundry/existing/apply',
       '/api/reminders', '/api/songs/health', '/notion-bridge/x', '/notion-shopping.json',
       '/hermes/v1/chat', '/ambient-llm/v1/chat/completions', '/shopping-llm/v1/chat/completions',

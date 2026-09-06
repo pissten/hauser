@@ -16,6 +16,8 @@ export const HOTEL_SENSITIVE_CREDENTIAL_KEYS = [
   'hmi:ha-token',
   'hmi:jf-token',
   'hmi:jf-user',
+  'hmi:plex-token',
+  'hmi:plex-user',
   'hmi:ai-hermes-key',
   'hmi:ai-hermes-url',
 ] as const;

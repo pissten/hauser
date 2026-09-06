@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 // @ts-expect-error Native Node test without @types/node.
 import { join } from 'node:path';
 // @ts-expect-error The production server intentionally remains native Node ESM.
-import { assessHmiReadiness, createHmiServer, migrateHouseholdConfigFile, verifySetupHomeAssistant, verifySetupJellyfin } from '../../server.mjs';
+import { assessHmiReadiness, createHmiServer, migrateHouseholdConfigFile, verifySetupHomeAssistant, verifySetupJellyfin, verifySetupPlex } from '../../server.mjs';
 
 const roots: string[] = [];
 const servers: Array<{ close: (callback: () => void) => void }> = [];
@@ -507,6 +507,64 @@ describe('container readiness contract', () => {
     expect(reconfiguredValues['hmi:jf-user']).toBeUndefined();
   });
 
+  it('keeps Jellyfin credentials when switching the live library to Plex', async () => {
+    const files = fixture();
+    const centralConfigPath = join(files.dataDir, 'config.json');
+    writeFileSync(centralConfigPath, `${JSON.stringify({
+      'hmi:backend': 'ha',
+      'hmi:ha-url': 'http://homeassistant.local:8123',
+      'hmi:ha-token': 'ha-token',
+      'hmi:jf-url': 'http://jellyfin.local:8096',
+      'hmi:jf-token': 'jellyfin-token',
+      'hmi:jf-user': 'jellyfin-user',
+      'hmi:library': 'live',
+      'hmi:library-provider': 'jellyfin',
+    }, null, 2)}\n`, { mode: 0o600 });
+    const server = createHmiServer('', {
+      staticRoot: files.staticRoot,
+      householdConfigPath: files.householdConfigPath,
+      householdConfigMode: 'active',
+      requiredWritableDirs: [files.configDir, files.dataDir, files.assetsDir],
+      configPath: centralConfigPath,
+      paperlessPin: '',
+      paperlessToken: '',
+      setupConnectionVerifier: async () => ({ ok: true }),
+      setupJellyfinVerifier: async () => ({ ok: true }),
+      setupPlexVerifier: async () => ({ ok: true }),
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as { port: number }).port;
+    const preconditionHeaders = await reconfigurePreconditionHeaders(`http://127.0.0.1:${port}`);
+    const activated = await fetch(`http://127.0.0.1:${port}/api/setup/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...preconditionHeaders },
+      body: JSON.stringify({
+        haUrl: 'http://homeassistant.local:8123/',
+        haToken: 'ha-token',
+        householdConfig: validConfig(),
+        jellyfin: { enabled: false },
+        plex: {
+          enabled: true,
+          url: 'http://plex.local:32400/',
+          accessToken: 'plex-token',
+          userId: 'plex-user',
+        },
+      }),
+    });
+    expect(activated.status).toBe(200);
+    expect(JSON.parse(readFileSync(centralConfigPath, 'utf8'))).toMatchObject({
+      'hmi:jf-url': 'http://jellyfin.local:8096',
+      'hmi:jf-token': 'jellyfin-token',
+      'hmi:jf-user': 'jellyfin-user',
+      'hmi:plex-url': 'http://plex.local:32400',
+      'hmi:plex-token': 'plex-token',
+      'hmi:plex-user': 'plex-user',
+      'hmi:library': 'live',
+      'hmi:library-provider': 'plex',
+    });
+  });
+
   it('requires the Hauser server itself to reach and authenticate with Home Assistant', async () => {
     const requested: Array<{ url: string; authorization: string | null }> = [];
     const rejected = await verifySetupHomeAssistant(
@@ -552,6 +610,80 @@ describe('container readiness contract', () => {
       token: 'jellyfin-token',
     }]);
     expect(accepted).toEqual({ ok: true });
+  });
+
+  it('requires the Hauser server itself to reach the Plex Media Server', async () => {
+    const requested: Array<{ url: string; token: string | null }> = [];
+    const accepted = await verifySetupPlex(
+      'http://plex.local:32400',
+      'plex-token',
+      async (url: string, init: RequestInit) => {
+        requested.push({
+          url,
+          token: new Headers(init.headers).get('x-plex-token'),
+        });
+        return new Response('{}', { status: 200 });
+      },
+    );
+
+    expect(requested).toEqual([{
+      url: 'http://plex.local:32400/identity',
+      token: 'plex-token',
+    }]);
+    expect(accepted).toEqual({ ok: true });
+  });
+
+  it('signs in against plex.tv and the local PMS through the Hauser server during setup', async () => {
+    const files = fixture();
+    rmSync(files.householdConfigPath);
+    const requested: string[] = [];
+    const server = createHmiServer('', {
+      staticRoot: files.staticRoot,
+      householdConfigPath: files.householdConfigPath,
+      householdConfigMode: 'active',
+      requiredWritableDirs: [files.configDir, files.dataDir, files.assetsDir],
+      configPath: join(files.dataDir, 'config.json'),
+      paperlessPin: '',
+      paperlessToken: '',
+      plexFetchImpl: async (url: string) => {
+        requested.push(String(url));
+        if (String(url).includes('plex.tv')) {
+          return new Response(JSON.stringify({
+            user: { authToken: 'plex-token', uuid: 'plex-user', username: 'sam' },
+          }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        return new Response('{}', { status: 200 });
+      },
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as { port: number }).port;
+
+    const rejected = await fetch(`http://127.0.0.1:${port}/api/setup/plex/signin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'javascript:alert(1)', username: 'sam', password: 'secret' }),
+    });
+    expect(rejected.status).toBe(400);
+
+    const signedIn = await fetch(`http://127.0.0.1:${port}/api/setup/plex/signin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        url: 'http://plex.local:32400/',
+        username: 'sam',
+        password: 'secret',
+        clientIdentifier: 'dev-1',
+      }),
+    });
+    expect(signedIn.status).toBe(200);
+    expect(await signedIn.json()).toMatchObject({
+      ok: true,
+      accessToken: 'plex-token',
+      userId: 'plex-user',
+    });
+    expect(requested.some((url) => url.includes('plex.tv/users/sign_in.json'))).toBe(true);
+    expect(requested).toContain('http://plex.local:32400/identity');
   });
 
   it('does not require household config in explicit shadow mode', () => {

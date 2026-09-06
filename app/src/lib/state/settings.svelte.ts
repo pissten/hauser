@@ -75,9 +75,11 @@ export const settingsValues = $state({
   demoMode: lsGet('hmi:backend') === 'fake',
   haUrl: lsGet('hmi:ha-url') ?? '',
   jellyfinUrl: lsGet('hmi:jf-url') ?? '',
+  plexUrl: lsGet('hmi:plex-url') ?? '',
   paperlessUrl: lsGet('hmi:paperless-url') ?? '',
   paperlessTokenSet: (lsGet('hmi:paperless-token') ?? '').length > 0,
   libraryMode: (lsGet('hmi:library') ?? 'auto') as 'auto' | 'live' | 'fake',
+  libraryProvider: (lsGet('hmi:library-provider') === 'plex' ? 'plex' : 'jellyfin') as 'jellyfin' | 'plex',
   classicLockButton: lsGet('hmi:lock-button') !== 'large',
   ambientHeroText: lsGet('hmi:ambient-hero-text') === 'on',
   roomOnboardHidden: lsGet('hmi:room-onboard') === 'off',
@@ -188,6 +190,19 @@ export function setJellyfinUrl(value: string): void {
   const v = value.trim().replace(/\/+$/, '');
   settingsValues.jellyfinUrl = v;
   lsSet('hmi:jf-url', v || null);
+  settingsUi.needsReload = true;
+}
+
+export function setPlexUrl(value: string): void {
+  const v = value.trim().replace(/\/+$/, '');
+  settingsValues.plexUrl = v;
+  lsSet('hmi:plex-url', v || null);
+  settingsUi.needsReload = true;
+}
+
+export function setLibraryProvider(provider: 'jellyfin' | 'plex'): void {
+  settingsValues.libraryProvider = provider;
+  lsSet('hmi:library-provider', provider);
   settingsUi.needsReload = true;
 }
 

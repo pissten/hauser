@@ -3,14 +3,14 @@
      sobald ein `primaryTag` vorliegt, sonst der Farbton-Platzhalter (Fake-Daten
      bzw. Serien/Filme ohne Artwork). Resume-Fortschrittsbalken unten im Poster. */
   import { continueInfo, openMediaItem, type LibraryItem } from '../state/app.svelte.ts';
-  import { jellyfin } from '../adapter/jellyfin.ts';
+  import { libraryImageUrl } from '../adapter/library-provider.ts';
 
   let { item }: { item: LibraryItem } = $props();
 
   let imgFailed = $state(false);
   const posterUrl = $derived(
     item.primaryTag && !imgFailed
-      ? jellyfin.imageUrl(item.id, { type: 'Primary', tag: item.primaryTag, maxWidth: 300 })
+      ? libraryImageUrl(item, { type: 'Primary', maxWidth: 300 })
       : null,
   );
 

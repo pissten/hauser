@@ -622,6 +622,9 @@ describe('zentrale HMI-Konfiguration', () => {
     expect(SHARED_CONFIG_KEYS).not.toContain('hmi:theme-override');
     expect(SHARED_CONFIG_KEYS).not.toContain('hmi:appearance-mode');
     expect(SHARED_CONFIG_KEYS).not.toContain('hmi:jf-device');
+    expect(SHARED_CONFIG_KEYS).toContain('hmi:plex-url');
+    expect(SHARED_CONFIG_KEYS).toContain('hmi:plex-token');
+    expect(SHARED_CONFIG_KEYS).not.toContain('hmi:plex-client');
     expect(SHARED_CONFIG_KEYS).not.toContain('hmi:ui-mode');
     expect(SHARED_CONFIG_KEYS).not.toContain('hmi:notion-bridge-url');
   });

@@ -6,8 +6,15 @@ FROM ${NODE_IMAGE} AS build
 WORKDIR /build/app
 COPY app/package.json app/package-lock.json ./
 RUN npm ci
-COPY app/ ./
 COPY design-tokens/ /build/design-tokens/
+# Frontend sources only. server.mjs stays out of this layer so a server-only
+# change does not rerun the Vite build.
+COPY app/src ./src
+COPY app/scripts ./scripts
+COPY app/messages ./messages
+COPY app/public ./public
+COPY app/project.inlang ./project.inlang
+COPY app/index.html app/vite.config.ts app/tsconfig.json app/svelte.config.js ./
 # AGPL section 13: the built frontend embeds the exact revision it was built
 # from and the URL of its corresponding source. There is no .git inside the
 # build context, so both arrive as build arguments; HAUSER_RELEASE=1 turns a
@@ -91,7 +98,10 @@ COPY --from=build --chown=node:node /build/room-image-contract ./room-image-cont
 COPY --chown=node:node app/server.mjs app/package.json ./
 COPY --chown=node:node app/server/ ./server/
 COPY --chown=node:node container/healthcheck.mjs container/start.mjs ./container/
-RUN mkdir -p /config /data/songs /assets && chown -R node:node /opt/hauser /config /data /assets
+# /opt/hauser is already owned via COPY --chown. Recursing chown through
+# node_modules added minutes without changing anything. Volume dirs are empty
+# in the image; bind-mount ownership is repaired by start.mjs when running as root.
+RUN mkdir -p /config /data/songs /assets && chown node:node /config /data /data/songs /assets
 
 VOLUME ["/config", "/data", "/assets"]
 EXPOSE 4173

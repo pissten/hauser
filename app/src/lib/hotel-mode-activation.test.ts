@@ -187,6 +187,7 @@ describe('Credential-Cutover auf dem Gastclient', () => {
     const store = storage({
       'hmi:ha-token': 'secret',
       'hmi:jf-token': 'secret',
+      'hmi:plex-token': 'secret',
       'hmi:ai-hermes-key': 'secret',
       'hmi:ha-cache': '{}',
       'hmi:calendar-familie-cache': '[]',
@@ -195,7 +196,7 @@ describe('Credential-Cutover auf dem Gastclient', () => {
     const removed = purgeHotelSensitiveValues(store);
 
     expect(removed.sort()).toEqual([
-      'hmi:ai-hermes-key', 'hmi:calendar-familie-cache', 'hmi:ha-cache', 'hmi:ha-token', 'hmi:jf-token',
+      'hmi:ai-hermes-key', 'hmi:calendar-familie-cache', 'hmi:ha-cache', 'hmi:ha-token', 'hmi:jf-token', 'hmi:plex-token',
     ]);
     expect(store.values).toEqual({});
   });

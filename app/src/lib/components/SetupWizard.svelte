@@ -26,6 +26,12 @@
     JELLYFIN_URL_DEFAULT,
     jellyfin,
   } from '../adapter/jellyfin.ts';
+  import {
+    PlexAuthError,
+    PlexClient,
+    PLEX_URL_DEFAULT,
+    plex,
+  } from '../adapter/plex.ts';
   import { parseHouseholdConfig, type HouseholdConfigV4 } from '../config/household-config.ts';
   import type { SetupDiscoverySnapshot } from '../config/setup-household.ts';
   import { refreshHouseholdConfigRuntimeCache } from '../config/household-config-runtime.ts';
@@ -82,7 +88,8 @@
   let message = $state('');
   let suggestion = $state<SetupHouseholdSuggestion | null>(null);
   let omittedCount = $state(0);
-  let jellyfinEnabled = $state(false);
+  let libraryEnabled = $state(false);
+  let libraryTab = $state<'jellyfin' | 'plex'>('jellyfin');
   /* Opt-out: standardmäßig an, weil Hauser den Ort ohnehin aus Home Assistant
      kennt und ohne Zutun etwas Schönes daraus macht. Sichtbar an dieser Stelle,
      mit Beispielbild und dem Hinweis, dass für die Straßendaten einmalig ein
@@ -95,6 +102,12 @@
   let jellyfinStatus = $state<'idle' | 'testing' | 'ready' | 'error'>('idle');
   let jellyfinMessage = $state('');
   let jellyfinSession = $state<{ accessToken: string; userId: string } | null>(null);
+  let plexUrl = $state(PLEX_URL_DEFAULT);
+  let plexUsername = $state('');
+  let plexPassword = $state('');
+  let plexStatus = $state<'idle' | 'testing' | 'ready' | 'error'>('idle');
+  let plexMessage = $state('');
+  let plexSession = $state<{ accessToken: string; userId: string } | null>(null);
   let householdEtag = $state<string | null>(null);
   let sharedEtag = $state<string | null>(null);
   let expandedRoomId = $state<string | null>(null);
@@ -104,19 +117,37 @@
     suggestion?.config.rooms.find(({ id }) => id === pendingDeleteRoomId) ?? null,
   );
 
+  const librarySessionReady = $derived(
+    !libraryEnabled
+      || (libraryTab === 'jellyfin' ? !!jellyfinSession : !!plexSession),
+  );
+
   function invalidateJellyfinSession(): void {
     jellyfinSession = null;
     jellyfinStatus = 'idle';
     jellyfinMessage = '';
   }
 
-  function toggleJellyfin(event: Event): void {
-    jellyfinEnabled = (event.currentTarget as HTMLInputElement).checked;
-    if (!jellyfinEnabled) {
+  function invalidatePlexSession(): void {
+    plexSession = null;
+    plexStatus = 'idle';
+    plexMessage = '';
+  }
+
+  function toggleLibrary(event: Event): void {
+    libraryEnabled = (event.currentTarget as HTMLInputElement).checked;
+    if (!libraryEnabled) {
       jellyfinUsername = '';
       jellyfinPassword = '';
+      plexUsername = '';
+      plexPassword = '';
       invalidateJellyfinSession();
+      invalidatePlexSession();
     }
+  }
+
+  function selectLibraryTab(tab: 'jellyfin' | 'plex'): void {
+    libraryTab = tab;
   }
 
   async function testJellyfin(): Promise<void> {
@@ -149,6 +180,40 @@
       jellyfinMessage = error instanceof JellyfinAuthError
         ? m.setup_jellyfin_auth_failed()
         : m.setup_jellyfin_unreachable();
+    }
+  }
+
+  async function testPlex(): Promise<void> {
+    if (!plexUrl.trim() || !plexUsername.trim() || !plexPassword) {
+      plexStatus = 'error';
+      plexMessage = m.setup_library_required();
+      return;
+    }
+    plexStatus = 'testing';
+    plexMessage = '';
+    plexSession = null;
+    try {
+      const client = new PlexClient({
+        baseUrl: plexUrl.trim(),
+        deviceId: plex.deviceId,
+        token: null,
+        userId: null,
+        proxyBase: '/api/plex/proxy',
+      });
+      const session = await client.authenticateByName(
+        plexUsername.trim(),
+        plexPassword,
+        { persist: false },
+      );
+      plexSession = { accessToken: session.accessToken, userId: session.userId };
+      plexPassword = '';
+      plexStatus = 'ready';
+      plexMessage = m.setup_plex_connected();
+    } catch (error) {
+      plexStatus = 'error';
+      plexMessage = error instanceof PlexAuthError
+        ? m.setup_plex_auth_failed()
+        : m.setup_plex_unreachable();
     }
   }
 
@@ -200,10 +265,22 @@
       if (typeof values['hmi:ha-url'] === 'string') haUrl = values['hmi:ha-url'];
       if (typeof values['hmi:ha-token'] === 'string') token = values['hmi:ha-token'];
       if (typeof values['hmi:jf-url'] === 'string') jellyfinUrl = values['hmi:jf-url'];
-      jellyfinEnabled = values['hmi:library'] === 'live';
-      if (jellyfinEnabled
+      if (typeof values['hmi:plex-url'] === 'string') plexUrl = values['hmi:plex-url'];
+      libraryEnabled = values['hmi:library'] === 'live';
+      libraryTab = values['hmi:library-provider'] === 'plex' ? 'plex' : 'jellyfin';
+      if (libraryEnabled && libraryTab === 'plex'
+          && typeof values['hmi:plex-token'] === 'string'
+          && typeof values['hmi:plex-user'] === 'string') {
+        plexSession = {
+          accessToken: values['hmi:plex-token'],
+          userId: values['hmi:plex-user'],
+        };
+        plexStatus = 'ready';
+        plexMessage = m.setup_plex_existing();
+      } else if (libraryEnabled
           && typeof values['hmi:jf-token'] === 'string'
           && typeof values['hmi:jf-user'] === 'string') {
+        libraryTab = 'jellyfin';
         jellyfinSession = {
           accessToken: values['hmi:jf-token'],
           userId: values['hmi:jf-user'],
@@ -423,9 +500,14 @@
 
   async function activate(): Promise<void> {
     if (!suggestion) return;
-    if (!embedded && jellyfinEnabled && !jellyfinSession) {
+    if (!embedded && libraryEnabled && libraryTab === 'jellyfin' && !jellyfinSession) {
       status = 'error';
-      message = m.setup_jellyfin_required();
+      message = m.setup_library_required();
+      return;
+    }
+    if (!embedded && libraryEnabled && libraryTab === 'plex' && !plexSession) {
+      status = 'error';
+      message = m.setup_library_required();
       return;
     }
     const parsed = parseHouseholdConfig(suggestion.config);
@@ -450,12 +532,20 @@
           /* Im App-Modus trägt die Anfrage bewusst keine HA-Credentials. */
           ...(supervisor ? {} : { haUrl: haUrl.trim(), haToken: token }),
           householdConfig: suggestion.config,
-          jellyfin: jellyfinEnabled && jellyfinSession
+          jellyfin: libraryEnabled && libraryTab === 'jellyfin' && jellyfinSession
             ? {
                 enabled: true,
                 url: jellyfinUrl.trim(),
                 accessToken: jellyfinSession.accessToken,
                 userId: jellyfinSession.userId,
+              }
+            : { enabled: false },
+          plex: libraryEnabled && libraryTab === 'plex' && plexSession
+            ? {
+                enabled: true,
+                url: plexUrl.trim(),
+                accessToken: plexSession.accessToken,
+                userId: plexSession.userId,
               }
             : { enabled: false },
         }),
@@ -469,9 +559,16 @@
         if (payload.code === 'SETUP_JELLYFIN_AUTH_FAILED') {
           throw new Error(m.setup_jellyfin_auth_failed());
         }
+        if (payload.code === 'SETUP_PLEX_AUTH_FAILED') {
+          throw new Error(m.setup_plex_auth_failed());
+        }
         if (payload.code === 'SETUP_JELLYFIN_UNREACHABLE'
             || payload.code === 'SETUP_JELLYFIN_HTTP_ERROR') {
           throw new Error(m.setup_jellyfin_unreachable());
+        }
+        if (payload.code === 'SETUP_PLEX_UNREACHABLE'
+            || payload.code === 'SETUP_PLEX_HTTP_ERROR') {
+          throw new Error(m.setup_plex_unreachable());
         }
         const issue = payload.issue?.path ? ` ${payload.issue.path}: ${payload.issue.message ?? ''}` : '';
         throw new Error(`${m.setup_activate_failed()}${issue}`.trim());
@@ -479,6 +576,8 @@
       token = '';
       jellyfinPassword = '';
       jellyfinSession = null;
+      plexPassword = '';
+      plexSession = null;
       /* Nur im Erstlauf: die Reconfigure-Ansicht zeigt den Schritt nicht und
          darf eine später getroffene Wahl nicht überschreiben. */
       if (!reconfigure) applyCityMapChoice();
@@ -695,24 +794,44 @@
         {/if}
 
         {#if !embedded}
-        <section class="service-step" aria-labelledby="setup-jellyfin-title">
-          <p class="eyebrow">{m.setup_step_jellyfin()}</p>
-          <h2 id="setup-jellyfin-title">{m.setup_jellyfin_title()}</h2>
-          <p class="service-hint">{m.setup_jellyfin_hint()}</p>
+        <section class="service-step" aria-labelledby="setup-library-title">
+          <p class="eyebrow">{m.setup_step_library()}</p>
+          <h2 id="setup-library-title">{m.setup_library_title()}</h2>
+          <p class="service-hint">{m.setup_library_hint()}</p>
+          <div class="library-tabs" role="tablist" aria-label={m.setup_library_title()}>
+            <button
+              class="library-tab"
+              class:is-active={libraryTab === 'jellyfin'}
+              type="button"
+              role="tab"
+              aria-selected={libraryTab === 'jellyfin'}
+              onclick={() => selectLibraryTab('jellyfin')}
+              disabled={status === 'activating'}
+            >{m.setup_library_tab_jellyfin()}</button>
+            <button
+              class="library-tab"
+              class:is-active={libraryTab === 'plex'}
+              type="button"
+              role="tab"
+              aria-selected={libraryTab === 'plex'}
+              onclick={() => selectLibraryTab('plex')}
+              disabled={status === 'activating'}
+            >{m.setup_library_tab_plex()}</button>
+          </div>
           <label class="service-toggle">
             <input
               type="checkbox"
-              checked={jellyfinEnabled}
-              onchange={toggleJellyfin}
+              checked={libraryEnabled}
+              onchange={toggleLibrary}
               disabled={status === 'activating'}
             />
             <span>
-              <strong>{m.setup_jellyfin_enable()}</strong>
-              <small>{m.setup_jellyfin_enable_hint()}</small>
+              <strong>{m.setup_library_enable()}</strong>
+              <small>{m.setup_library_enable_hint()}</small>
             </span>
           </label>
 
-          {#if jellyfinEnabled}
+          {#if libraryEnabled && libraryTab === 'jellyfin'}
             <form class="jellyfin-form" onsubmit={(event) => { event.preventDefault(); void testJellyfin(); }}>
               <label>
                 <span>{m.setup_jellyfin_url()}</span>
@@ -758,8 +877,55 @@
             {#if jellyfinMessage}
               <p class:error={jellyfinStatus === 'error'} class:success={jellyfinStatus === 'ready'} class="message" role={jellyfinStatus === 'error' ? 'alert' : 'status'}>{jellyfinMessage}</p>
             {/if}
+          {:else if libraryEnabled && libraryTab === 'plex'}
+            <form class="jellyfin-form" onsubmit={(event) => { event.preventDefault(); void testPlex(); }}>
+              <label>
+                <span>{m.setup_plex_url()}</span>
+                <input
+                  type="url"
+                  bind:value={plexUrl}
+                  oninput={invalidatePlexSession}
+                  autocomplete="url"
+                  spellcheck="false"
+                  required
+                  disabled={plexStatus === 'testing' || status === 'activating'}
+                />
+              </label>
+              <small class="service-hint">{m.setup_plex_url_hint()}</small>
+              <div class="credential-grid">
+                <label>
+                  <span>{m.setup_plex_username()}</span>
+                  <input
+                    type="text"
+                    bind:value={plexUsername}
+                    oninput={invalidatePlexSession}
+                    autocomplete="username"
+                    spellcheck="false"
+                    disabled={plexStatus === 'testing' || status === 'activating'}
+                  />
+                </label>
+                <label>
+                  <span>{m.setup_plex_password()}</span>
+                  <input
+                    type="password"
+                    bind:value={plexPassword}
+                    oninput={invalidatePlexSession}
+                    autocomplete="current-password"
+                    disabled={plexStatus === 'testing' || status === 'activating'}
+                  />
+                </label>
+              </div>
+              <button
+                class="secondary"
+                type="submit"
+                disabled={plexStatus === 'testing' || status === 'activating' || !plexUsername.trim() || !plexPassword}
+              >{plexStatus === 'testing' ? m.setup_plex_testing() : m.setup_plex_test()}</button>
+            </form>
+            {#if plexMessage}
+              <p class:error={plexStatus === 'error'} class:success={plexStatus === 'ready'} class="message" role={plexStatus === 'error' ? 'alert' : 'status'}>{plexMessage}</p>
+            {/if}
           {:else}
-            <p class="message" role="status">{m.setup_jellyfin_disabled()}</p>
+            <p class="message" role="status">{m.setup_library_disabled()}</p>
           {/if}
         </section>
 
@@ -808,7 +974,7 @@
             class="primary"
             type="button"
             onclick={() => void activate()}
-            disabled={status === 'activating' || (!embedded && jellyfinEnabled && !jellyfinSession)}
+            disabled={status === 'activating' || (!embedded && !librarySessionReady)}
           >
             {status === 'activating'
               ? (reconfigure ? m.setup_saving() : m.setup_activating())
@@ -903,6 +1069,21 @@
   .service-toggle input { width: var(--space-5); min-height: var(--space-5); margin: 0; accent-color: var(--color-accent-warm); }
   .service-toggle span { display: grid; gap: var(--space-1); }
   .jellyfin-form { padding-top: var(--space-2); }
+  .library-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .library-tab {
+    min-height: var(--touch-min);
+    padding: 0 var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-full);
+    background: var(--color-surface-0);
+    color: var(--color-text-secondary);
+    font: inherit;
+  }
+  .library-tab.is-active {
+    border-color: var(--color-accent-warm);
+    background: color-mix(in srgb, var(--color-accent-warm) 14%, var(--color-surface-0));
+    color: var(--color-text-primary);
+  }
   /* Dieselbe Maskentechnik wie im Standby, auf eine dunkle Fläche gelegt —
      so liest sich die Miniatur wie der spätere Vollbildeindruck. Die 10 %
      des Standbys wären hier falsch: dort füllt die Karte den ganzen Schirm,

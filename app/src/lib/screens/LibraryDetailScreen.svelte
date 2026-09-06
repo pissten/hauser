@@ -4,7 +4,7 @@
     appState, libItem, resumeTarget, epOf, openPlayer,
   } from '../state/app.svelte.ts';
   import { hydrateDetail, isHydrating } from '../state/library.svelte.ts';
-  import { jellyfin } from '../adapter/jellyfin.ts';
+  import { libraryImageUrl } from '../adapter/library-provider.ts';
   import { showScreen } from '../state/nav.svelte.ts';
   import { fmtRuntime, fmtResume } from '../format.ts';
 
@@ -19,7 +19,7 @@
 
   const backdropUrl = $derived(
     item?.backdropTag
-      ? jellyfin.imageUrl(item.id, { type: 'Backdrop', tag: item.backdropTag, maxWidth: 1280 })
+      ? libraryImageUrl(item, { type: 'Backdrop', maxWidth: 1280 })
       : null,
   );
   // Serie im Live-Modus vor der Hydration: noch keine spielbare Folge.

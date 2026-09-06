@@ -13,8 +13,12 @@ import { appState, libItem, resumeTarget, continueInfo, type LibraryItem } from 
 import { backend } from '../adapter/runtime.svelte.ts';
 import { FakeBackend } from '../adapter/fake-backend.ts';
 import { jellyfin, JellyfinAuthError } from '../adapter/jellyfin.ts';
+import { plex, PlexAuthError } from '../adapter/plex.ts';
+import { readLibraryProvider } from '../adapter/library-provider.ts';
 import { buildLiveLibrary, type LiveShelf } from '../adapter/jellyfin-shelves.ts';
+import { buildPlexLibrary } from '../adapter/plex-shelves.ts';
 import { mapSeasons } from '../adapter/jellyfin-map.ts';
+import { mapPlexSeasons } from '../adapter/plex-map.ts';
 
 export type LibraryStatus = 'ready' | 'loading' | 'needs-login' | 'error';
 
@@ -46,8 +50,14 @@ interface LibraryLive {
   hydrating: string | null; // aktuell im Detail nachgeladene Serien-Id
 }
 
+const liveProvider = readLibraryProvider();
+
+function liveClientHasSession(): boolean {
+  return liveProvider === 'plex' ? plex.hasSession() : jellyfin.hasSession();
+}
+
 const live: LibraryLive = $state({
-  status: usingLiveLibrary ? (jellyfin.hasSession() ? 'loading' : 'needs-login') : 'ready',
+  status: usingLiveLibrary ? (liveClientHasSession() ? 'loading' : 'needs-login') : 'ready',
   shelves: [],
   error: null,
   loggingIn: false,
@@ -56,8 +66,10 @@ const live: LibraryLive = $state({
 
 if (usingLiveLibrary) {
   // Session-Verlust (Token ungültig) → zurück zum Login (docs/04).
-  jellyfin.onAuthError(() => { live.status = 'needs-login'; });
-  if (jellyfin.hasSession()) void load();
+  const onAuthError = () => { live.status = 'needs-login'; };
+  if (liveProvider === 'plex') plex.onAuthError(onAuthError);
+  else jellyfin.onAuthError(onAuthError);
+  if (liveClientHasSession()) void load();
 }
 
 /* ── Lesen ── */
@@ -105,41 +117,68 @@ async function load(): Promise<void> {
   live.status = 'loading';
   live.error = null;
   try {
-    const [resume, latest, series, movies] = await Promise.all([
-      // Vollansicht darf nicht am kompakten Shelf-Limit enden. 200 hält die
-      // Antwort begrenzt, deckt aber realistisch alle offenen Resume-Punkte ab.
-      jellyfin.resume(200),
-      jellyfin.latest(16),
-      jellyfin.items({ includeItemTypes: 'Series', sortBy: 'SortName' }),
-      jellyfin.items({ includeItemTypes: 'Movie', sortBy: 'SortName' }),
-    ]);
-    const built = buildLiveLibrary({ resume, latest, movies, series });
+    const built = liveProvider === 'plex' ? await loadPlexLibrary() : await loadJellyfinLibrary();
     appState.library.items = built.items; // Detail/Player finden Items über libItem(id)
     live.shelves = built.shelves;
     live.status = 'ready';
   } catch (err) {
-    if (err instanceof JellyfinAuthError) { live.status = 'needs-login'; return; }
+    if (err instanceof JellyfinAuthError || err instanceof PlexAuthError) {
+      live.status = 'needs-login';
+      return;
+    }
     live.error = 'Bibliothek konnte nicht geladen werden';
     live.status = 'error';
     console.warn('[library] Laden fehlgeschlagen:', err);
   }
 }
 
+async function loadJellyfinLibrary() {
+  const [resume, latest, series, movies] = await Promise.all([
+    // Vollansicht darf nicht am kompakten Shelf-Limit enden. 200 hält die
+    // Antwort begrenzt, deckt aber realistisch alle offenen Resume-Punkte ab.
+    jellyfin.resume(200),
+    jellyfin.latest(16),
+    jellyfin.items({ includeItemTypes: 'Series', sortBy: 'SortName' }),
+    jellyfin.items({ includeItemTypes: 'Movie', sortBy: 'SortName' }),
+  ]);
+  return buildLiveLibrary({ resume, latest, movies, series });
+}
+
+async function loadPlexLibrary() {
+  const [resume, latest, shows, movies] = await Promise.all([
+    plex.resume(200),
+    plex.latest(16),
+    plex.shows(),
+    plex.movies(),
+  ]);
+  return buildPlexLibrary({ resume, latest, movies, shows });
+}
+
 export function retryLoad(): void {
-  if (usingLiveLibrary && jellyfin.hasSession()) void load();
+  if (usingLiveLibrary && liveClientHasSession()) void load();
 }
 
 /* ── Login ── */
 
 export async function jellyfinLogin(username: string, password: string): Promise<void> {
+  await libraryLogin('jellyfin', username, password);
+}
+
+export async function plexLogin(username: string, password: string): Promise<void> {
+  await libraryLogin('plex', username, password);
+}
+
+async function libraryLogin(provider: 'jellyfin' | 'plex', username: string, password: string): Promise<void> {
   if (!usingLiveLibrary) return;
   live.loggingIn = true;
   live.error = null;
   try {
-    await jellyfin.authenticateByName(username, password);
-    await load();
+    if (provider === 'plex') await plex.authenticateByName(username, password);
+    else await jellyfin.authenticateByName(username, password);
+    if (liveProvider === provider) await load();
   } catch (err) {
-    live.error = err instanceof JellyfinAuthError
+    const auth = err instanceof JellyfinAuthError || err instanceof PlexAuthError;
+    live.error = auth
       ? 'Benutzername oder Passwort falsch'
       : 'Anmeldung fehlgeschlagen — Server erreichbar?';
     live.status = 'needs-login';
@@ -159,12 +198,23 @@ export async function hydrateDetail(id: string | null): Promise<void> {
   if (!item || item.type !== 'series') return;
   live.hydrating = id;
   try {
-    const seasonDtos = await jellyfin.seasons(id);
-    const episodesBySeasonId: Record<string, Awaited<ReturnType<typeof jellyfin.episodes>>> = {};
-    await Promise.all(
-      seasonDtos.map(async (s) => { episodesBySeasonId[s.Id] = await jellyfin.episodes(id, s.Id); }),
-    );
-    item.seasons = mapSeasons(seasonDtos, episodesBySeasonId);
+    if (liveProvider === 'plex') {
+      const seasonMetas = await plex.seasons(id);
+      const episodesBySeasonKey: Record<string, Awaited<ReturnType<typeof plex.episodes>>> = {};
+      await Promise.all(
+        seasonMetas.map(async (season) => {
+          if (season.ratingKey) episodesBySeasonKey[season.ratingKey] = await plex.episodes(season.ratingKey);
+        }),
+      );
+      item.seasons = mapPlexSeasons(seasonMetas, episodesBySeasonKey);
+    } else {
+      const seasonDtos = await jellyfin.seasons(id);
+      const episodesBySeasonId: Record<string, Awaited<ReturnType<typeof jellyfin.episodes>>> = {};
+      await Promise.all(
+        seasonDtos.map(async (s) => { episodesBySeasonId[s.Id] = await jellyfin.episodes(id, s.Id); }),
+      );
+      item.seasons = mapSeasons(seasonDtos, episodesBySeasonId);
+    }
     appState.library.season = resumeTarget(item).season ?? item.seasons[0]?.n ?? 1;
   } catch (err) {
     console.warn('[library] Detail-Hydration fehlgeschlagen:', err);
