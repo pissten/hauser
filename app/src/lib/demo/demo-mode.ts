@@ -202,6 +202,11 @@ export function demoResponse(path: string, method: string): Response | null {
   }
   /* Der Stadtplan der Demo ist genau das Beispielbild aus dem Assistenten —
      dasselbe, das der Schritt ankuendigt. */
+  if (path === '/api/ambient-photos') {
+    return method === 'GET'
+      ? json({ ok: true, photos: [], source: 'none' }, 200, { 'cache-control': 'no-store' })
+      : json({ code: 'METHOD_NOT_ALLOWED' }, 405, { allow: 'GET', 'cache-control': 'no-store' });
+  }
   if (path === '/api/ambient-map' || path === '/api/admin/ambient-map') {
     return json({
       version: 1, state: 'ready', radiusMetres: 5000,

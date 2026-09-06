@@ -83,7 +83,7 @@ describe('fachliche Gliederung', () => {
   });
 
   it('hält alle Standby-Einstellungen zusammen unter Ambient & Standby', () => {
-    for (const id of ['standby-now', 'ambient-deep-night', 'ambient-hero-text', 'ambient-city-map']) {
+    for (const id of ['standby-now', 'ambient-deep-night', 'ambient-hero-text', 'ambient-city-map', 'ambient-photos']) {
       expect(settingsEntry(id)?.section).toBe('ambient');
     }
     expect(settingsSection('ambient').group).toBe('appearance');
@@ -171,6 +171,7 @@ describe('searchSettings', () => {
   it('führt Kamera-Popups zu Fenster & Bewegung', () => {
     expect(searchSettings('kamera').map((m) => m.entry.id)).toContain('camera-popup');
     expect(settingsEntry('camera-popup')?.section).toBe('security-sensors');
+    expect(settingsEntry('device-camera')?.section).toBe('security-sensors');
   });
 
   /* Aufraeumen der Systemeinstellungen: Hotel Mode und Gastfreigaben sind

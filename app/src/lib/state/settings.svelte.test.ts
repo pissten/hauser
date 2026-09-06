@@ -108,6 +108,31 @@ describe('setAmbientCityMap', () => {
   });
 });
 
+describe('setAmbientPhotos', () => {
+  it('ist standardmäßig aus und persistiert nur das Einschalten', async () => {
+    const { settingsValues, setAmbientPhotos, setAmbientPhotoMinutes } = await freshSettings();
+    expect(settingsValues.ambientPhotos).toBe(false);
+    expect(settingsValues.ambientPhotoMinutes).toBe(15);
+
+    setAmbientPhotos(true);
+    expect(settingsValues.ambientPhotos).toBe(true);
+    expect(localStorage.getItem('hmi:ambient-photos')).toBe('on');
+
+    setAmbientPhotoMinutes(30);
+    expect(settingsValues.ambientPhotoMinutes).toBe(30);
+    expect(localStorage.getItem('hmi:ambient-photo-minutes')).toBe('30');
+
+    setAmbientPhotos(false);
+    expect(localStorage.getItem('hmi:ambient-photos')).toBeNull();
+  });
+
+  it('bleibt gerätelokal und steht nicht in SHARED_CONFIG_KEYS', async () => {
+    const { SHARED_CONFIG_KEYS } = await import('./shared-config-bootstrap.ts');
+    expect([...SHARED_CONFIG_KEYS]).not.toContain('hmi:ambient-photos');
+    expect([...SHARED_CONFIG_KEYS]).not.toContain('hmi:ambient-photo-minutes');
+  });
+});
+
 describe('setAmbientDeepNight', () => {
   it('ist standardmäßig aktiv und persistiert nur das Ausschalten', async () => {
     const { settingsValues, setAmbientDeepNight } = await freshSettings();

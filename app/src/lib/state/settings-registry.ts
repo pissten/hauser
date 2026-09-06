@@ -189,6 +189,9 @@ const ALL_SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { id: 'camera-popup', section: 'security-sensors',
     get label() { return m.settings_entry_camera_popup_label(); },
     keywords: ['kamera', 'popup', 'varsel', 'bewegung', 'person', 'frigate', 'overlay', 'alarm', 'doorbell', 'klingel'] },
+  { id: 'device-camera', section: 'security-sensors',
+    get label() { return m.settings_entry_device_camera_label(); },
+    keywords: ['kamera', 'tablet', 'nettbrett', 'mjpeg', 'generic camera', 'stream', 'webcam', 'panel'] },
 
   /* ── Zuhause · Benachrichtigungen ── */
   { id: 'notifications', section: 'notifications', get label() { return m.settings_section_notifications_label(); },
@@ -245,6 +248,8 @@ const ALL_SETTINGS_ENTRIES: readonly SettingsEntry[] = [
   { id: 'ambient-city-map', section: 'ambient', get label() { return m.settings_entry_ambient_city_map_label(); },
     keywords: ['stadtplan', 'karte', 'map', 'straßen', 'strassen', 'hintergrund', 'standort',
       'ort', 'koordinaten', 'lockscreen', 'standby', 'openstreetmap', 'osm'] },
+  { id: 'ambient-photos', section: 'ambient', get label() { return m.settings_entry_ambient_photos_label(); },
+    keywords: ['foto', 'photos', 'screensaver', 'picsum', 'hintergrund', 'bilder', 'standby', 'lockscreen'] },
 
   /* ── Inhalte ── */
   { id: 'calendar-selection', section: 'calendar', get label() { return m.settings_entry_calendar_selection_label(); },

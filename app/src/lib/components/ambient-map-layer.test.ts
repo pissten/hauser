@@ -104,6 +104,12 @@ describe('Ambient-Kartenlayer — CSS-Vertrag', () => {
     );
   });
 
+  it('legt den Fotolayer hinter die Karte und blendet ihn in Deep Night aus', () => {
+    expect(appCss).toMatch(/\.ambient-photo \{[\s\S]*?z-index:\s*-2;/);
+    expect(appCss).toMatch(/\.ambient\.deep-night \.ambient-photo \{ display: none; \}/);
+    expect(layer).toMatch(/class="ambient-photo"/);
+  });
+
 
 });
 

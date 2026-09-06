@@ -13,6 +13,8 @@
     setAmbientCityMap,
     setAmbientDeepNight,
     setAmbientHeroText,
+    setAmbientPhotoMinutes,
+    setAmbientPhotos,
   } from '../../state/settings.svelte.ts';
   import { aiHealth } from '../../state/ai-health.svelte.ts';
   import { AMBIENT_LLM_DEFAULT_MODEL } from '../../state/ambient-copy-client.ts';
@@ -27,6 +29,8 @@
   useHomeAssistantMapLocation,
 } from '../../state/ambient-map.svelte.ts';
   import { m } from '../../../paraglide/messages.js';
+  import { AMBIENT_PHOTO_INTERVALS } from '../../state/ambient-photos.ts';
+  import { ambientPhotos, refreshAmbientPhotos } from '../../state/ambient-photos.svelte.ts';
 
   /* „offline“ und „unauthorized“ heißen beide: der Schalter unten läuft ins
      Leere. Das wird an der Zeile ausgewiesen, statt es den Nutzer an einem
@@ -38,6 +42,10 @@
      deshalb der Adminstatus. Der Abruf startet sofort, blockiert aber nichts —
      die Sektion ist ohne ihn vollständig bedienbar. */
   $effect(() => { ensureAmbientMapStatus({ immediate: true, admin: true }); });
+  $effect(() => {
+    if (!settingsValues.ambientPhotos) return;
+    void refreshAmbientPhotos();
+  });
 
   let manualOpen = $state(false);
   let manualLatitude = $state('');
@@ -184,6 +192,47 @@
             onclick={() => setAmbientHeroText(!settingsValues.ambientHeroText)}>
       <span class="settings-switch-knob"></span>
     </button>
+  </div>
+</div>
+
+<div class="settings-group">
+  <SettingsCardHead icon="i-image-multiple" tint="cool"
+                    title={m.sys_ambient_photos_card()} sub={m.sys_ambient_photos_hint()} />
+
+  <div class="settings-row" data-setting-id="ambient-photos">
+    <span class="settings-row-icon"><Icon name="i-image-multiple" cls="icon icon-md" /></span>
+    <div class="settings-row-text">
+      <span class="settings-row-label">{m.sys_ambient_photos_toggle()}</span>
+      <span class="settings-row-sub">{m.sys_ambient_photos_toggle_hint()}</span>
+    </div>
+    <div class="settings-row-actions">
+      <button class="secondary-btn pressable" type="button"
+              onclick={() => requestAmbientPreview()}>{m.sys_preview()}</button>
+      <button class="settings-switch pressable" type="button" role="switch"
+              aria-checked={settingsValues.ambientPhotos}
+              aria-label={m.sys_ambient_photos_toggle()}
+              onclick={() => setAmbientPhotos(!settingsValues.ambientPhotos)}>
+        <span class="settings-switch-knob"></span>
+      </button>
+    </div>
+  </div>
+
+  <div class="settings-row is-stacked">
+    <label class="settings-row-text" for="ambient-photo-minutes">
+      <span class="settings-row-label">{m.sys_ambient_photos_interval({ minutes: settingsValues.ambientPhotoMinutes })}</span>
+      <span class="settings-row-sub">
+        {ambientPhotos.source === 'home_assistant'
+          ? m.sys_ambient_photos_source_ha()
+          : m.sys_ambient_photos_source_picsum()}
+      </span>
+    </label>
+    <select class="settings-input" id="ambient-photo-minutes"
+            value={String(settingsValues.ambientPhotoMinutes)}
+            onchange={(event) => setAmbientPhotoMinutes(Number(event.currentTarget.value))}>
+      {#each AMBIENT_PHOTO_INTERVALS as minutes (minutes)}
+        <option value={String(minutes)}>{m.sys_ambient_photos_interval({ minutes })}</option>
+      {/each}
+    </select>
   </div>
 </div>
 

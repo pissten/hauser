@@ -24,6 +24,7 @@ export const LOCALE_LABELS: Readonly<Record<string, string>> = {
   it: 'Italiano',
   pt: 'Português',
   pl: 'Polski',
+  nb: 'Norsk',
 };
 
 export const AVAILABLE_LOCALES: readonly AppLocale[] = locales;
@@ -72,7 +73,7 @@ export function initLocale(): void {
 /* Für Intl-Formatierer: Datum, Uhrzeit und Zahlen folgen der Oberfläche.
    Ohne das bliebe die Uhr deutsch, obwohl die Texte übersetzt sind. */
 const INTL_TAGS: Readonly<Record<string, string>> = {
-  de: 'de-DE', en: 'en-GB', fr: 'fr-FR', it: 'it-IT', pt: 'pt-PT', pl: 'pl-PL',
+  de: 'de-DE', en: 'en-GB', fr: 'fr-FR', it: 'it-IT', pt: 'pt-PT', pl: 'pl-PL', nb: 'nb-NO',
 };
 
 export function intlLocale(): string {

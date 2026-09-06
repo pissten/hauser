@@ -34,6 +34,7 @@
   let NotificationLayerComponent = $state<Component | null>(null);
   let PlayerLayerComponent = $state<Component | null>(null);
   let CameraAlertHostComponent = $state<Component | null>(null);
+  let DeviceCameraHostComponent = $state<Component | null>(null);
   let configuredRoomSensorIds = $state((): string[] => []);
 
   onMount(() => {
@@ -52,6 +53,7 @@
               NotificationLayerComponent = layers.notificationLayer;
               PlayerLayerComponent = layers.playerLayer;
               CameraAlertHostComponent = layers.cameraAlertHost;
+              DeviceCameraHostComponent = layers.deviceCameraHost;
               configuredRoomSensorIds = layers.configuredRoomSensorIds;
             })
             .catch(() => {});
@@ -141,3 +143,4 @@
 {#if NotificationLayerComponent}<NotificationLayerComponent />{/if}
 {#if PlayerLayerComponent}<PlayerLayerComponent />{/if}
 {#if CameraAlertHostComponent}<CameraAlertHostComponent />{/if}
+{#if DeviceCameraHostComponent}<DeviceCameraHostComponent />{/if}

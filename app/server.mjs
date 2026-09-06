@@ -25,6 +25,8 @@ import {
   createAmbientMapService,
 } from './server/ambient-map-service.mjs';
 import { createAmbientMapGeocoder } from './server/ambient-map-geocode.mjs';
+import { createDeviceCameraHub, deviceCameraRoute, serveDeviceCamera } from './server/device-camera.mjs';
+import { ambientPhotosRoute, serveAmbientPhotos } from './server/ambient-photos.mjs';
 
 const SERVER_CONTRACT_COMPILED = process.env.HMI_SERVER_CONTRACT === 'compiled';
 const serverContractBase = SERVER_CONTRACT_COMPILED ? './server-contract' : './src/lib/config';
@@ -11769,6 +11771,7 @@ export function createHmiServer(
   ambientMap?.ready?.catch?.((error) => {
     console.warn('[hauser] Ambient-Map-Speicher nicht verfügbar:', error?.code ?? 'AMBIENT_MAP_STORE_UNAVAILABLE');
   });
+  const deviceCamera = createDeviceCameraHub();
   const httpServer = http.createServer((req, res) => {
     const effectiveMigrationResult = setupRecoveryFailureLatched
       ? setupRecoveryFailure()
@@ -11817,6 +11820,18 @@ export function createHmiServer(
       void serveHaCameraProxy(req, res, {
         connectionMode: haConnectionMode,
         supervisorClientFactory: haSupervisorClientFactory,
+      });
+    } else if (deviceCameraRoute(req.url || '/')) {
+      /* MJPEG/Standbild ohne Browser-Sitzung: Home Assistant Generic Camera
+         holt GET mit Token. Frames kommen per PUT vom Panel, mit Origin-Check. */
+      void serveDeviceCamera(req, res, deviceCamera, {
+        originAllowed: requestOriginAllowed(req, allowedOrigins),
+      });
+    } else if (ambientPhotosRoute(req.url || '/')) {
+      /* Screensaver-Fotos aus HA /local/screensaver — wie der Ambient-Plan
+         vor dem Admin-Gate, damit der Standby im Hotel Mode weiterläuft. */
+      void serveAmbientPhotos(req, res, {
+        resolveAccess: () => resolveServerHaAccess(configStore, haConnectionMode),
       });
     } else if (ambientMapPublicRoute(req.url || '/')) {
       /* Plan §6.1/§6.3: Status und Asset des Ambient-Screens liest auch ein

@@ -17,6 +17,7 @@
   } from '../../state/room-display-config.svelte.ts';
   import type { RoomContactKind } from '../../state/commands.ts';
   import CameraPopupSection from './CameraPopupSection.svelte';
+  import DeviceCameraSection from './DeviceCameraSection.svelte';
 
   const KINDS = ['window', 'presence'] as const;
 
@@ -55,6 +56,7 @@
 </div>
 
 <CameraPopupSection />
+<DeviceCameraSection />
 
 {#each rooms as room (room.id)}
   <div class="settings-group">

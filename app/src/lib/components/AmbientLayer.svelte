@@ -25,6 +25,13 @@
   import { localeState } from '../state/locale.svelte.ts';
   import { isDeepNightHour } from '../state/ambient-deep-night.ts';
   import type { TempTrend } from '../state/weather.ts';
+  import {
+    ambientPhotoRotationSeed,
+    pickAmbientPhoto,
+    picsumPhotoUrl,
+    unsplashFallbackUrl,
+  } from '../state/ambient-photos.ts';
+  import { ambientPhotos, refreshAmbientPhotos } from '../state/ambient-photos.svelte.ts';
   import Icon from './Icon.svelte';
 
   /* Trend → Pfeil (Wunsch: oben = steigt, rechts = gleich, links = fällt) und
@@ -34,8 +41,10 @@
       : t === 'steady' ? 'i-arrow-right' : null;
   }
   function trendLabel(t: TempTrend | null): string {
-    return t === 'rising' ? ', steigt' : t === 'falling' ? ', fällt'
-      : t === 'steady' ? ', gleichbleibend' : '';
+    return t === 'rising' ? m.ambient_trend_rising()
+      : t === 'falling' ? m.ambient_trend_falling()
+        : t === 'steady' ? m.ambient_trend_steady()
+          : '';
   }
 
   /* Aktivierung nach Timeout ohne Touch (Startwert 3 min; Test-Override
@@ -152,7 +161,9 @@
   const refTemp = $derived(roomTemperature('wohnzimmer'));
   const openCount = $derived(appState.rooms.filter((r) => roomWindowOpen(r.id, r.windowOpen)).length);
   const safety = $derived(
-    openCount === 0 ? null : openCount === 1 ? 'Fenster offen' : `${openCount} Fenster offen`);
+    openCount === 0 ? null
+      : openCount === 1 ? m.ambient_windows_open_one()
+        : m.ambient_windows_open_many({ count: openCount }));
 
   /* Außentemperatur Köln (Open-Meteo): beim Mount holen und alle 15 min auffrischen. */
   $effect(() => {
@@ -181,6 +192,29 @@
     (settingsValues.ambientCityMap || settingsPreview)
     && !deepNight && ambientMap.assetUrl !== null,
   );
+
+  const photoSeed = $derived.by(() => {
+    void clock.time;
+    return ambientPhotoRotationSeed(Date.now(), settingsValues.ambientPhotoMinutes);
+  });
+  let photoFallback = $state(0);
+  $effect(() => {
+    void photoSeed;
+    photoFallback = 0;
+  });
+  const photoUrl = $derived.by(() => {
+    if (!settingsValues.ambientPhotos || deepNight) return null;
+    const haUrl = pickAmbientPhoto(ambientPhotos.urls, photoSeed);
+    if (haUrl && photoFallback === 0) return haUrl;
+    if (photoFallback <= 1) return picsumPhotoUrl(photoSeed);
+    return unsplashFallbackUrl(photoSeed);
+  });
+  const photoVisible = $derived(Boolean(photoUrl));
+
+  $effect(() => {
+    if (!settingsValues.ambientPhotos) return;
+    void refreshAmbientPhotos();
+  });
 
   /* Statusabruf nur bei eingeschaltetem Schalter: nach First Paint in einer
      Idle-Phase, beim Standby-Eintritt sofort. Gewartet wird nie — fehlt oder
@@ -248,6 +282,13 @@
      class:has-side-notes={shoppingSections.length > 0 || postits.items.length > 0}
      class:deep-night={deepNight}
      onpointerdown={wakeTo}>
+  {#if photoVisible && photoUrl}
+    <div class="ambient-photo" aria-hidden="true">
+      <img src={photoUrl} alt=""
+           onerror={() => { if (photoFallback < 2) photoFallback += 1; }} />
+      <div class="ambient-photo-scrim"></div>
+    </div>
+  {/if}
   <!-- Genau ein dekorativer Kartenlayer, ganz hinten: das fertige Serverasset
        dient als Maske über der primären Schriftfarbe. Kein Inline-SVG, keine
        Geometrie im Browser, kein Pointer-Ziel — Light und Dark teilen sich
@@ -263,7 +304,7 @@
     {:else}
     <!-- Hero-Zeile: höchstens zwei bewusst getrennte Kommentarzeilen. -->
     {#if settingsValues.ambientHeroText}
-      <p class="ambient-greeting ambient-copy" aria-label="Kommentar zum heutigen Tag">
+      <p class="ambient-greeting ambient-copy" aria-label={m.ambient_hero_label()}>
         {#each heroCopy as line, index}
           {#if index > 0}<br />{/if}{line}
         {/each}
@@ -280,7 +321,7 @@
       <div class="ambient-status">
         {#if outdoor.temp !== null}
           {@const arrow = trendIcon(outdoor.trend)}
-          <span class="ambient-temp" aria-label={`Außen Köln ${fmtTemp(outdoor.temp)} Grad${trendLabel(outdoor.trend)}`}>
+          <span class="ambient-temp" aria-label={m.ambient_temp_outdoor({ temp: fmtTemp(outdoor.temp), trend: trendLabel(outdoor.trend) })}>
             <Icon name="i-sun-thermometer-outline" cls="ambient-temp-icon" />
             <span class="num">{fmtTemp(outdoor.temp)}°</span>
             {#if arrow}<Icon name={arrow} cls="ambient-temp-trend" />{/if}
@@ -288,7 +329,7 @@
         {/if}
         {#if refTemp !== null}
           {@const arrow = trendIcon(indoor.trend)}
-          <span class="ambient-temp" aria-label={`Innen ${fmtTemp(refTemp)} Grad${trendLabel(indoor.trend)}`}>
+          <span class="ambient-temp" aria-label={m.ambient_temp_indoor({ temp: fmtTemp(refTemp), trend: trendLabel(indoor.trend) })}>
             <Icon name="i-thermometer" cls="ambient-temp-icon" />
             <span class="num">{fmtTemp(refTemp)}°</span>
             {#if arrow}<Icon name={arrow} cls="ambient-temp-trend" />{/if}
@@ -307,7 +348,7 @@
        lesbar bleibt. Bewusst außerhalb von .ambient-content: es sitzt fest am
        unteren Bildschirmrand, während Uhr & Begrüßung mittig zentriert bleiben. -->
   {#if weekHasEvents && !deepNight}
-    <section class="ambient-week" aria-label="Familientermine der kommenden Tage">
+    <section class="ambient-week" aria-label={m.ambient_week_label()}>
       {#each ambientWeek as day (day.key)}
         <div class="ambient-week-day">
           <header class="ambient-week-head">
@@ -317,7 +358,7 @@
           {#each day.events as event (event.id)}
             <div class="ambient-week-event">
               <span class="ambient-week-time num" class:is-accent={event.emphasis !== null}>
-                {event.emphasis === 'now' ? `Jetzt · ${event.time}` : event.time}
+                {event.emphasis === 'now' ? m.ambient_now({ time: event.time }) : event.time}
               </span>
               <span class="ambient-week-title">{event.title}</span>
             </div>
@@ -333,7 +374,7 @@
        rechten Ecke. Bewusst außerhalb von .ambient-content — sie liegen am Rand
        und überlagern die zentrale Information (Uhr, Begrüßung, Woche) nicht. -->
   {#if postits.items.length && !deepNight}
-    <aside class="ambient-postits" aria-label="Offene Erinnerungen">
+    <aside class="ambient-postits" aria-label={m.ambient_reminders_label()}>
       {#each postits.items as note (note.id)}
         <div class="ambient-postit" style={postitStyle(personColorId(note.person))} class:is-overdue={note.overdue}>
           <span class="ambient-postit-person">{note.personLabel}</span>

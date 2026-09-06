@@ -9,6 +9,7 @@ import { backend } from '../adapter/runtime.svelte.ts';
 import { HaBackend } from '../adapter/ha-backend.ts';
 import { loadAvailableCalendars } from './calendar.svelte.ts';
 import { sharedStorage } from './shared-config.ts';
+import { clampAmbientPhotoInterval } from './ambient-photos.ts';
 
 function lsGet(key: string): string | null {
   try { return sharedStorage.getItem(key); } catch { return null; }
@@ -82,6 +83,8 @@ export const settingsValues = $state({
   roomOnboardHidden: lsGet('hmi:room-onboard') === 'off',
   ambientDeepNight: lsGet('hmi:ambient-deep-night') !== 'off',
   ambientCityMap: lsGet('hmi:ambient-map') === 'on',
+  ambientPhotos: lsGet('hmi:ambient-photos') === 'on',
+  ambientPhotoMinutes: clampAmbientPhotoInterval(lsGet('hmi:ambient-photo-minutes')),
   offConfirmBefore: lsGet('hmi:off-confirm-before') === 'off'
     ? null
     : (lsGet('hmi:off-confirm-before') ?? '22:00'),
@@ -141,6 +144,19 @@ export function setAmbientDeepNight(on: boolean): void {
 export function setAmbientCityMap(on: boolean): void {
   settingsValues.ambientCityMap = on;
   lsSet('hmi:ambient-map', on ? 'on' : null);
+}
+
+/* Fotohintergrund im Standby. Default aus — Picsum wäre sonst ungefragt
+   ein Drittanbieter-Abruf. Intervall und Schalter sind gerätelokal. */
+export function setAmbientPhotos(on: boolean): void {
+  settingsValues.ambientPhotos = on;
+  lsSet('hmi:ambient-photos', on ? 'on' : null);
+}
+
+export function setAmbientPhotoMinutes(minutes: number): void {
+  const value = clampAmbientPhotoInterval(minutes);
+  settingsValues.ambientPhotoMinutes = value;
+  lsSet('hmi:ambient-photo-minutes', String(value));
 }
 
 /* Sicherheitsabfrage für den mobilen „Aus“-Button. null deaktiviert sie;
