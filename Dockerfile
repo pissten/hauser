@@ -15,6 +15,9 @@ COPY app/messages ./messages
 COPY app/public ./public
 COPY app/project.inlang ./project.inlang
 COPY app/index.html app/vite.config.ts app/tsconfig.json app/svelte.config.js ./
+# Demo-seed: src/lib/demo importerer current-v1.json statisk; Vite 8/Rolldown
+# krever filen i build-context også når VITE_DEMO ikke er satt.
+COPY app/config ./config
 # AGPL section 13: the built frontend embeds the exact revision it was built
 # from and the URL of its corresponding source. There is no .git inside the
 # build context, so both arrive as build arguments; HAUSER_RELEASE=1 turns a
